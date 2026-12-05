@@ -68,13 +68,35 @@ jobs:
           xcrun stapler staple dist/Consolidatex.app
           rm dist/notarize.zip
 
+      # The names carry no version, so releases/latest/download/Consolidatex.dmg always links the newest.
       - name: Package
+        run: |
+          cd dist
+          ditto -c -k --keepParent Consolidatex.app Consolidatex.zip
+          mkdir image
+          ditto Consolidatex.app image/Consolidatex.app
+          ln -s /Applications image/Applications
+          hdiutil create -volname Consolidatex -srcfolder image -fs HFS+ -format UDZO Consolidatex.dmg
+          rm -rf image
+
+      - name: Sign and notarize the disk image
+        if: steps.signing.outputs.identity != '-'
+        env:
+          IDENTITY: ${{ steps.signing.outputs.identity }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          codesign --force --timestamp --sign "$IDENTITY" dist/Consolidatex.dmg
+          xcrun notarytool submit dist/Consolidatex.dmg --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple dist/Consolidatex.dmg
+
+      - name: Checksums and formula
         env:
           REPO: ${{ github.repository }}
         run: |
           cd dist
-          ditto -c -k --keepParent Consolidatex.app "Consolidatex-$VERSION.zip"
-          shasum -a 256 "Consolidatex-$VERSION.zip" > "Consolidatex-$VERSION.zip.sha256"
+          shasum -a 256 Consolidatex.dmg Consolidatex.zip > SHA256SUMS
           # The Homebrew formula builds from the tag's source tarball, so it needs that tarball's checksum.
           curl -fsSL --retry 3 "https://github.com/$REPO/archive/refs/tags/$VERSION.tar.gz" -o source.tar.gz
           sha=$(shasum -a 256 source.tar.gz | cut -d' ' -f1)
@@ -85,15 +107,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$VERSION" --generate-notes \
-            "dist/Consolidatex-$VERSION.zip" "dist/Consolidatex-$VERSION.zip.sha256" dist/consolidatex.rb
+            dist/Consolidatex.dmg dist/Consolidatex.zip dist/SHA256SUMS dist/consolidatex.rb
 
-      # Needs HOMEBREW_TAP_TOKEN: a token with contents:write on <owner>/homebrew-tap.
+      # Needs HOMEBREW_TAP_DEPLOY_KEY: the private half of a deploy key with write access to
+      # <owner>/homebrew-tap, so the workflow can write that one repository and nothing else.
       - name: Update Homebrew tap
         env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then echo "no HOMEBREW_TAP_TOKEN; skipping tap update"; exit 0; fi
-          git clone "https://x-access-token:$HOMEBREW_TAP_TOKEN@github.com/${{ github.repository_owner }}/homebrew-tap.git" tap
+          if [ -z "$HOMEBREW_TAP_DEPLOY_KEY" ]; then echo "no HOMEBREW_TAP_DEPLOY_KEY; skipping tap update"; exit 0; fi
+          key="$RUNNER_TEMP/tap_key" hosts="$RUNNER_TEMP/known_hosts"
+          printf '%s\n' "$HOMEBREW_TAP_DEPLOY_KEY" > "$key"
+          chmod 600 "$key"
+          # GitHub's published host key (api.github.com/meta), so the push can't go to anyone else.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          git clone "git@github.com:$OWNER/homebrew-tap.git" tap
           mkdir -p tap/Formula
           cp dist/consolidatex.rb tap/Formula/consolidatex.rb
           cd tap

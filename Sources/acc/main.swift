@@ -340,7 +340,19 @@ func setupApp(assumeYes: Bool) throws {
     if let app, ask("Open it now?", assumeYes: assumeYes) { runCommand("/usr/bin/open", [app]) }
 }
 
+/// How this acc was run: `acc` when found on PATH, else its absolute path. The shell hook and status
+/// line run acc the same way, so an app dragged to Applications works without acc on PATH.
+func invokedAs() -> String {
+    let me = CommandLine.arguments[0]
+    return me.contains("/") ? URL(fileURLWithPath: me).standardizedFileURL.path : "acc"
+}
+
 func setup(assumeYes: Bool) throws {
+    // Hooks that name a path on a disk image stop working once it's ejected.
+    if invokedAs().hasPrefix("/Volumes/") {
+        throw AccError.usage("drag Consolidatex to Applications first, then run setup from there:\n  /Applications/Consolidatex.app/Contents/MacOS/acc setup")
+    }
+    let acc = Runner.which("acc") == nil ? invokedAs() : "acc"
     say("Consolidatex setup\n")
     let runners = Runner.locateAll()
     let installed = Array(runners.keys)
@@ -372,13 +384,13 @@ func setup(assumeYes: Bool) throws {
             // A startup file linked into a read-only place (nix home-manager) can't take the line;
             // setup goes on, and the person adds it where their config is made.
             do {
-                switch try ShellInit.installHook(shell) {
+                switch try ShellInit.installHook(shell, acc: acc) {
                 case .alreadyInstalled: say("  already there")
                 case .installed: say("  added; open a new terminal to use it")
                 case .replacedLegacy: say("  replaced the older acc line; open a new terminal to use it")
                 }
             } catch {
-                say("  couldn't write \(file): \(error)\n  add this line to it yourself:\n    \(shell.hook().line)")
+                say("  couldn't write \(file): \(error)\n  add this line to it yourself:\n    \(shell.hook(acc: acc).line)")
             }
         }
     } else {
@@ -387,7 +399,7 @@ func setup(assumeYes: Bool) throws {
 
     if let primary = registry.primary(for: .claude) {
         if ask("\nShow each Claude Code session's account and usage in its status line?", assumeYes: assumeYes) {
-            switch try StatusLineSetup.install(for: primary, acc: Runner.which("acc") ?? CommandLine.arguments[0]) {
+            switch try StatusLineSetup.install(for: primary, acc: Runner.which("acc") ?? invokedAs()) {
             case .alreadyInstalled: say("  already on")
             case .installed: say("  on (applies to every Claude account sharing \(primary.id)'s settings)")
             case .otherStatusLine(let existing): say("  left alone: you already use `\(existing)`")
@@ -573,7 +585,7 @@ func main() throws {
         guard let name = args.first, let shell = ShellInit.Shell(rawValue: name) else {
             throw AccError.usage("usage: acc shell-init zsh|bash|fish")
         }
-        print(ShellInit.script(for: shell), terminator: "")
+        print(ShellInit.script(for: shell, acc: invokedAs()), terminator: "")
 
     case "statusline":
         statusLine()

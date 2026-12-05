@@ -288,6 +288,18 @@ func write(_ text: String, to path: String) {
         #expect(ShellInit.script(for: .fish).contains("function opencode --wraps opencode\n    command acc launch opencode -- $argv\nend"))
     }
 
+    @Test func withoutAccOnPathTheHookAndFunctionsRunItByPath() throws {
+        let acc = "/Applications/Consolidatex.app/Contents/MacOS/acc"
+        #expect(ShellInit.script(for: .zsh, acc: acc).contains(#"function claude { command /Applications/Consolidatex.app/Contents/MacOS/acc launch claude -- "$@"; }"#))
+        #expect(ShellInit.script(for: .fish, acc: "/My Apps/acc").contains("command '/My Apps/acc' launch codex -- $argv"))
+        let home = tempHome()
+        #expect(try ShellInit.installHook(.zsh, home: home, acc: acc) == .installed)
+        #expect(try String(contentsOfFile: home + "/.zshrc", encoding: .utf8).contains(#"eval "$(/Applications/Consolidatex.app/Contents/MacOS/acc shell-init zsh)""#))
+        #expect(try ShellInit.installHook(.zsh, home: home) == .alreadyInstalled)
+        write("# eval \"$(acc shell-init zsh)\"\n", to: home + "/.zshrc")
+        #expect(!ShellInit.isInstalled(.zsh, home: home))
+    }
+
     @Test func hookIsAddedOnceAndReplacesLegacyLine() throws {
         let home = tempHome()
         write("export A=1", to: home + "/.zshrc")

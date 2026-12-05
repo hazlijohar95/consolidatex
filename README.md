@@ -15,12 +15,16 @@ The `●` marks the account that new sessions of that tool start on.
 
 ## Install
 
+**[Download Consolidatex for Mac](https://github.com/hazlijohar95/consolidatex/releases/latest/download/Consolidatex.dmg)** (macOS 13 or later, Apple silicon and Intel). Open the disk image, drag Consolidatex to Applications, and open it. The app is signed and notarized by Apple. Then run `~/Applications/Consolidatex.app/Contents/MacOS/acc setup` or, if you moved it to /Applications, `/Applications/Consolidatex.app/Contents/MacOS/acc setup` once in a terminal; setup puts `acc` on your PATH.
+
+Or with Homebrew:
+
 ```
 brew install hazlijohar95/tap/consolidatex
 acc setup
 ```
 
-Homebrew builds Consolidatex from source, so the app opens without a Gatekeeper prompt. Building it needs macOS 14 or later. If Homebrew says your Command Line Tools are out of date, update them in **System Settings › Software Update** first.
+Homebrew builds Consolidatex from source, which needs macOS 14 or later. If Homebrew says your Command Line Tools are out of date, update them in **System Settings › Software Update** first.
 
 `acc setup` asks before each step:
 

@@ -333,13 +333,13 @@ final class Model: ObservableObject {
     /// Adds the shell hook and turns on Claude Code's status line: what makes a pick reach the terminal.
     func connectTerminal() {
         guard let shell else { return }
-        // The hook runs `acc`, so a terminal without it on PATH would complain on every start.
-        guard let acc = Runner.which("acc") else {
-            lastError = "acc isn't on your terminal's PATH; install with Homebrew, then try again"
+        // Without acc on the terminal's PATH (an app dragged to Applications), the hook runs the app's own.
+        guard let acc = Runner.which("acc") ?? Bundle.main.path(forAuxiliaryExecutable: "acc") else {
+            lastError = "Couldn't find acc in Consolidatex.app"
             return
         }
         do {
-            try ShellInit.installHook(shell)
+            try ShellInit.installHook(shell, acc: Runner.which("acc") == nil ? acc : "acc")
             if let primary = registry?.primary(for: .claude) {
                 _ = try StatusLineSetup.install(for: primary, acc: acc)
             }
