@@ -71,6 +71,8 @@ private let api = Usage(windows: [.init(minutes: 300, usedPercentage: 10, resets
         let stored = statusLine(reading(4, 75, at: t0 + 36), over: reading(5, 76, at: t0), at: t0 + 36)
         #expect(stored.windows.map(\.usedPercentage) == [5, 76])
         #expect(stored.oldestRead == t0)
+        #expect(stored.lastRead == t0)
+        #expect(reading(4, 75, at: t0 + 36).droppingWindows(olderThan: reading(5, 76, at: t0), at: t0 + 36).windows.isEmpty)
     }
 
     @Test func higherNumbersInTheSameWindowStillArrive() {
@@ -131,6 +133,11 @@ private let api = Usage(windows: [.init(minutes: 300, usedPercentage: 10, resets
         #expect(UsageFormat.age(reading, at: t0 + 14 * 60) == "")
         #expect(UsageFormat.age(reading, at: t0 + 9 * 3600) == "  · read 9h ago")
         #expect(UsageFormat.age(nil, at: t0) == "")
+    }
+
+    @Test func theAgeIsOfTheNumbersNotOfTheLastWrite() {
+        let old = Usage.Window(minutes: 300, usedPercentage: 5, resetsAt: t0 + 86_400, readAt: t0)
+        #expect(UsageFormat.age(Usage(windows: [old], recordedAt: t0 + 9 * 3600), at: t0 + 9 * 3600) == "  · read 9h ago")
     }
 }
 
@@ -225,7 +232,7 @@ private enum Replies {
     @Test func aCappedAccountMovesToOneCappedOnlyOnAModel() {
         #expect(Replies.cto.isCapped(at: now))
         let readings = ["cto": Replies.cto, "qeel": Replies.qeel]
-        #expect(registry.roomiest(.claude, readings, excluding: "cto", at: now)?.id == "qeel")
+        #expect(registry.roomiest(.claude, readings, excluding: ["cto"], at: now)?.id == "qeel")
         #expect(registry.autoPick(.claude, readings, detour: nil, at: now)?.id == "qeel")
     }
 

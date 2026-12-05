@@ -31,7 +31,7 @@ public enum LiveUsage {
             self.at = at
         }
 
-        public func isAnswered(by reading: Usage?) -> Bool { reading.map { $0.recordedAt > at } ?? false }
+        public func isAnswered(by reading: Usage?) -> Bool { reading.map { $0.lastRead > at } ?? false }
     }
 
     /// Nil for a tool with no live source (opencode).

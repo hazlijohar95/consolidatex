@@ -30,7 +30,7 @@ extension Registry {
     public func autoPick(_ tool: Tool, _ usage: [String: Usage], detour: Detour?, at now: Date = Date()) -> Account? {
         guard let current = current(for: tool) else { return nil }
         if usage[current.id]?.isCapped(at: now) == true {
-            return roomiest(tool, usage, excluding: current.id, at: now)
+            return roomiest(tool, usage, excluding: [current.id], at: now)
         }
         guard let detour, detour.to == current.id, let picked = account(id: detour.from), picked.tool == tool,
               let reading = usage[picked.id], reading.load(at: now) < 90

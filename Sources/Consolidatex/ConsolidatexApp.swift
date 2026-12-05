@@ -64,9 +64,9 @@ final class Model: ObservableObject {
     private var hotKeys: [HotKey] = []
     private let switcher = FloatingPanel()
     private let panel = FloatingPanel()
-    /// The automatic moves still open, per tool, so each can be undone when its account resets.
     /// Near-limit warnings already shown, one per login and window.
     private var warned: Set<String> = []
+    /// The automatic moves still open, per tool, so each can be undone when its account resets.
     private var detours: [Tool: Detour] = (UserDefaults.standard.data(forKey: "detours")
         .flatMap { try? JSONDecoder().decode([Tool: Detour].self, from: $0) }) ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(detours), forKey: "detours") }
@@ -204,12 +204,15 @@ final class Model: ObservableObject {
         let usage = monitor.readings
         let returned = autoSwitch ? switchAroundLimits(usage, at: now) : []
         warnNearLimits(usage, at: now)
-        for id in changes.ready where !returned.contains(id) {
+        // Accounts on one login reset together, so each login is announced once.
+        var announced = returned.reduce(into: Set<String>()) { $0.formUnion(registry.sameLogin(as: $1, monitor.logins)) }
+        for id in changes.ready where !announced.contains(id) {
+            announced.formUnion(registry.sameLogin(as: id, monitor.logins))
             if let account = registry.account(id: id) { Notices.ready(account, usage[id]) }
         }
         for id in changes.capped {
             guard let account = registry.account(id: id), Sessions.supports(account.tool), monitor.isActive(account, at: now) else { continue }
-            let target = registry.roomiest(account.tool, usage, excluding: id, at: now)
+            let target = registry.roomiest(account.tool, usage, excluding: registry.sameLogin(as: id, monitor.logins), at: now)
             if continueAutomatically, let target {
                 continueRunning(account, on: target, at: now)
                 continue
@@ -226,14 +229,14 @@ final class Model: ObservableObject {
     /// there's time to move before it cuts off.
     private func warnNearLimits(_ usage: [String: Usage], at now: Date) {
         guard let registry else { return }
-        let shared = registry.sharedLogins(monitor.identities.compactMapValues(\.login))
         for account in registry.accounts where monitor.isActive(account, at: now) {
             guard let forecast = usage[account.id]?.capsWithin(30 * 60, at: now, active: true) else { continue }
-            // Accounts on one login fill one quota, so it's announced once.
-            let login = ([account.id] + (shared[account.id] ?? []).map(\.id)).min() ?? account.id
-            let key = "\(login) \(forecast.window.label) \(forecast.window.resetsAt?.timeIntervalSince1970 ?? 0)"
-            guard warned.insert(key).inserted else { continue }
-            let target = registry.isCurrent(account) ? registry.roomiest(account.tool, usage, excluding: account.id, at: now) : nil
+            // Accounts on one login fill one quota, so it's announced once. Sources report one reset a
+            // second or a fraction apart, so it's keyed to the nearest 10 minutes.
+            let login = registry.sameLogin(as: account.id, monitor.logins)
+            let reset = Int(((forecast.window.resetsAt?.timeIntervalSince1970 ?? 0) / 600).rounded())
+            guard warned.insert("\(login.sorted()) \(forecast.window.label) \(reset)").inserted else { continue }
+            let target = registry.isCurrent(account) ? registry.roomiest(account.tool, usage, excluding: login, at: now) : nil
             Notices.nearing(account, forecast, switchTo: target, at: now)
         }
     }
@@ -259,7 +262,7 @@ final class Model: ObservableObject {
     /// Moves `account`'s latest conversation to the account with the most left, and resumes it in the picked terminal.
     func continueElsewhere(_ account: Account) {
         lastError = nil
-        guard let registry, let target = registry.roomiest(account.tool, monitor.readings, excluding: account.id) else {
+        guard let registry, let target = registry.roomiest(account.tool, monitor.readings, excluding: registry.sameLogin(as: account.id, monitor.logins)) else {
             lastError = "No other \(account.tool.spec.name) account has room right now"
             return
         }

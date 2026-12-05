@@ -192,7 +192,7 @@ private struct ToolSection: View {
     var body: some View {
         let accounts = registry.accounts(for: tool)
         let readings = model.monitor.readings
-        let shared = registry.sharedLogins(model.monitor.identities.compactMapValues(\.login))
+        let shared = registry.sharedLogins(model.monitor.logins)
         let ready = accounts.filter { readings[$0.id].map { !$0.isCapped(at: now) } ?? false }.count
         let next = registry.roomiest(tool, readings, at: now)
         // With one account there's nothing to pick, so "Next session" and "Most tokens left" would only be noise.
@@ -232,7 +232,7 @@ private struct ToolSection: View {
         guard Sessions.supports(account.tool), model.monitor.readings[account.id]?.isCapped(at: now) == true,
               model.monitor.isActive(account, at: now)
         else { return nil }
-        return registry.roomiest(account.tool, model.monitor.readings, excluding: account.id, at: now)
+        return registry.roomiest(account.tool, model.monitor.readings, excluding: registry.sameLogin(as: account.id, model.monitor.logins), at: now)
     }
 
     private func actions(for account: Account) -> RowActions {
@@ -457,8 +457,8 @@ private struct UsageRow: View {
                 .help("The access token expired. Claude Code renews it the next time this account is used.")
         case nil:
             // Every 15-second refresh rereads the files, so a reading this old means nothing new was recorded.
-            if let usage, now.timeIntervalSince(usage.recordedAt) >= 900 {
-                Text("Read \(UsageFormat.span(now.timeIntervalSince(usage.recordedAt))) ago")
+            if let usage, now.timeIntervalSince(usage.lastRead) >= 900 {
+                Text("Read \(UsageFormat.span(now.timeIntervalSince(usage.lastRead))) ago")
                     .font(Theme.caption).foregroundStyle(Theme.faint)
             }
         }

@@ -64,7 +64,7 @@ struct QuickSwitchView: View {
     /// The account with the most left, in the first tool that has a choice: what you most likely want next.
     private func initialSelection(at now: Date) -> String? {
         guard let registry = model.registry, let tool = accounts.first?.tool else { return nil }
-        return (registry.roomiest(tool, model.monitor.readings, excluding: registry.current(for: tool)?.id, at: now) ?? accounts.first)?.id
+        return (registry.roomiest(tool, model.monitor.readings, excluding: Set([registry.current(for: tool)?.id].compactMap { $0 }), at: now) ?? accounts.first)?.id
     }
 
     private func switchToSelection() {

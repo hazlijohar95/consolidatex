@@ -214,13 +214,16 @@ func statusLine() {
     let account = registry.account(for: .claude, configDir: environment["CLAUDE_CONFIG_DIR"])
     // Claude Code runs this on every update, so each account's file is read once.
     var claude = usages.all(registry, tool: .claude)
-    if let live = input.usage(at: now), let account {
-        let fresh = live.droppingWindows(olderThan: claude[account.id], at: now)
+    // Nothing newer than what's stored is left alone: rewriting it would make old numbers look recent.
+    if let live = input.usage(at: now), let account, case let fresh = live.droppingWindows(olderThan: claude[account.id], at: now), !fresh.windows.isEmpty {
         claude[account.id] = (try? usages.store.merge(fresh, over: claude[account.id], for: account.id, at: now)) ?? fresh.merged(over: claude[account.id], at: now)
     }
     // Shown from 90% only, and finding logins reads every account's state file, so only then.
-    let nearLimit = account.flatMap { claude[$0.id] }.map { $0.load(at: now) >= 90 } ?? false
-    let suggestion = nearLimit ? registry.roomiest(.claude, registry.sharingReadings(claude, logins: ClaudeSupport.logins(in: registry)), excluding: account?.id, at: now) : nil
+    var suggestion: Account?
+    if let account, let usage = claude[account.id], usage.load(at: now) >= 90 {
+        let logins = ClaudeSupport.logins(in: registry)
+        suggestion = registry.roomiest(.claude, registry.sharingReadings(claude, logins: logins, at: now), excluding: registry.sameLogin(as: account.id, logins), at: now)
+    }
     print(StatusLine.render(account: account, usage: account.flatMap { claude[$0.id] }, input: input, suggestion: suggestion, now: now))
 }
 
@@ -262,7 +265,8 @@ func continueSession(_ ref: String?, sessionID: String?, prompt: String?) throws
         throw AccError.usage(sessionID.map { "no conversation \($0) for \(cwd)" } ?? "no Claude Code or Codex conversation found for \(cwd)")
     }
     let tool = session.account.tool
-    guard let target = named ?? registry.roomiest(tool, readings(registry), excluding: session.account.id) else {
+    let logins = ClaudeSupport.logins(in: registry)
+    guard let target = named ?? registry.roomiest(tool, readings(registry, logins: logins), excluding: registry.sameLogin(as: session.account.id, logins)) else {
         throw AccError.usage("every other \(tool.spec.name) account is near its limit; name one: acc continue <account>")
     }
     if target.id != session.account.id { try Sessions.copy(session, to: target) }

@@ -50,11 +50,17 @@ extension Registry {
 extension Registry {
     /// `usage` with every account on a shared login holding that login's newest reading. They share one
     /// quota, and the one not in use stops updating, so its own reading says nothing about now.
-    public func sharingReadings(_ usage: [String: Usage], logins: [String: Identity.Login]) -> [String: Usage] {
+    public func sharingReadings(_ usage: [String: Usage], logins: [String: Identity.Login], at now: Date = Date()) -> [String: Usage] {
         sharedLogins(logins).reduce(into: usage) { shared, entry in
-            let newest = ([entry.key] + entry.value.map(\.id)).compactMap { usage[$0] }.max { $0.recordedAt < $1.recordedAt }
-            if let newest { shared[entry.key] = newest }
+            let group = Set([entry.key] + entry.value.map(\.id))
+            let readings = ordered.filter { group.contains($0.id) }.compactMap { usage[$0.id] }
+            if let first = readings.first { shared[entry.key] = readings.dropFirst().reduce(first) { $0.combined(with: $1, at: now) } }
         }
+    }
+
+    /// `id` and every account on its login: what a move away from `id` has to skip.
+    public func sameLogin(as id: String, _ logins: [String: Identity.Login]) -> Set<String> {
+        Set([id] + (sharedLogins(logins)[id] ?? []).map(\.id))
     }
 }
 

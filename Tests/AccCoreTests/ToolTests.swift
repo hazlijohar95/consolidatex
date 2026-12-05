@@ -28,7 +28,7 @@ func write(_ text: String, to path: String) {
     @Test func roomiestWithinOneTool() {
         let u = ["team": usage(95), "personal": usage(10), "cto": usage(60), "side": usage(1)]
         #expect(sample.byHeadroom(.claude, u, at: t0).map(\.id) == ["personal", "cto", "team"])
-        #expect(sample.roomiest(.claude, u, excluding: "personal", at: t0)?.id == "cto")
+        #expect(sample.roomiest(.claude, u, excluding: ["personal"], at: t0)?.id == "cto")
         #expect(sample.roomiest(.codex, u, at: t0)?.id == "side")
     }
 

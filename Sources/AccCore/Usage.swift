@@ -72,6 +72,11 @@ public struct Usage: Codable, Equatable, Sendable {
             return cap > now && cap < resetsAt - duration / 20 ? cap : nil
         }
 
+        /// This window, dated when it was read.
+        func read(at time: Date) -> Window {
+            Window(minutes: minutes, model: model, usedPercentage: usedPercentage, resetsAt: resetsAt, readAt: time)
+        }
+
         func limitsSameThing(as other: Window) -> Bool { minutes == other.minutes && model == other.model }
 
         /// This running window is newer than `other`, a reading of the same limit. Use only grows within
@@ -119,6 +124,10 @@ public struct Usage: Codable, Equatable, Sendable {
     /// When the window read longest ago was read.
     public var oldestRead: Date { windows.map(readTime(of:)).min() ?? recordedAt }
 
+    /// When the window read most recently was read: how new these numbers are. `recordedAt` is when
+    /// the reading was last written, which a status line that brought nothing newer can still move.
+    public var lastRead: Date { windows.map(readTime(of:)).max() ?? recordedAt }
+
     private func readTime(of window: Window) -> Date { window.readAt ?? recordedAt }
 
     /// The first window this account fills at its current pace. A pace over hours only holds while
@@ -144,8 +153,20 @@ public struct Usage: Codable, Equatable, Sendable {
         guard let older else { return self }
         let kept = older.windows.filter { old in
             !windows.contains { $0.limitsSameThing(as: old) } && old.resetsAt.map { $0 > now } ?? false
-        }.map { Window(minutes: $0.minutes, model: $0.model, usedPercentage: $0.usedPercentage, resetsAt: $0.resetsAt, readAt: older.readTime(of: $0)) }
+        }.map { $0.read(at: older.readTime(of: $0)) }
         return Usage(windows: windows + kept, recordedAt: recordedAt)
+    }
+
+    /// The newer of each window in this reading and `other`, two folders' readings of one login. Each
+    /// window keeps when it was read; of two that are equally new, the one read later.
+    public func combined(with other: Usage, at now: Date) -> Usage {
+        let mine = windows.map { $0.read(at: readTime(of: $0)) }, theirs = other.windows.map { $0.read(at: other.readTime(of: $0)) }
+        let kept = mine.filter { a in
+            guard let b = theirs.first(where: { $0.limitsSameThing(as: a) }) else { return true }
+            return a.isNewer(than: b, at: now) || !b.isNewer(than: a, at: now) && a.readAt ?? recordedAt >= b.readAt ?? other.recordedAt
+        }
+        return Usage(windows: kept + theirs.filter { b in !kept.contains { $0.limitsSameThing(as: b) } },
+                     recordedAt: max(recordedAt, other.recordedAt))
     }
 
     /// This reading without the windows `stored` has a newer reading of. Every Claude Code session runs
@@ -248,9 +269,9 @@ extension Registry {
             .map(\.element)
     }
 
-    /// The roomiest account of `tool` other than `excluded`, if any is known to have room.
-    public func roomiest(_ tool: Tool, _ usage: [String: Usage], excluding excluded: String? = nil, at now: Date = Date()) -> Account? {
-        byHeadroom(tool, usage, at: now, excluding: Set([excluded].compactMap { $0 }))
+    /// The roomiest account of `tool` not in `excluded`, if any is known to have room.
+    public func roomiest(_ tool: Tool, _ usage: [String: Usage], excluding excluded: Set<String> = [], at now: Date = Date()) -> Account? {
+        byHeadroom(tool, usage, at: now, excluding: excluded)
             .first { (usage[$0.id]?.load(at: now) ?? 0) < 90 }
     }
 }
@@ -304,7 +325,7 @@ public enum UsageFormat {
     /// "  · read 9h ago" for a reading older than 15 minutes, else nothing. An idle Claude Code account's
     /// login runs out, so its usage stops updating until it's used again.
     public static func age(_ usage: Usage?, at now: Date = Date()) -> String {
-        guard let usage, now.timeIntervalSince(usage.recordedAt) >= 900 else { return "" }
-        return "  · read \(span(now.timeIntervalSince(usage.recordedAt))) ago"
+        guard let usage, now.timeIntervalSince(usage.lastRead) >= 900 else { return "" }
+        return "  · read \(span(now.timeIntervalSince(usage.lastRead))) ago"
     }
 }

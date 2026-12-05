@@ -222,9 +222,29 @@ func tempHome() -> String {
     @Test func foldersOnOneLoginShowItsNewestReading() {
         let busy = Usage(windows: [.init(minutes: 300, usedPercentage: 100, resetsAt: t0 + 3600)], recordedAt: t0)
         let idle = Usage(windows: [.init(minutes: 300, usedPercentage: 0, resetsAt: t0 - 3600)], recordedAt: t0 - 7 * 3600)
-        let readings = sample.sharingReadings(["personal": busy, "cto": idle], logins: ["personal": cto, "cto": cto])
-        #expect(readings["cto"] == busy)
-        #expect(sample.roomiest(.claude, readings, excluding: "personal", at: t0)?.id != "cto")
+        let logins = ["personal": cto, "cto": cto]
+        let readings = sample.sharingReadings(["personal": busy, "cto": idle], logins: logins, at: t0)
+        #expect(readings["cto"]?.windows.map(\.usedPercentage) == [100])
+        #expect(readings["cto"] == readings["personal"])
+        #expect(sample.sameLogin(as: "personal", logins) == ["personal", "cto"])
+    }
+
+    /// An idle session in one folder stores its older, lower numbers there; the busy folder's stand.
+    @Test func eachWindowComesFromTheFolderWithItsNewerReading() {
+        let busy = Usage(windows: [.init(minutes: 300, usedPercentage: 60, resetsAt: t0 + 3600),
+                                   .init(minutes: 10_080, model: "Fable", usedPercentage: 20, resetsAt: t0 + 86_400)], recordedAt: t0)
+        let idle = Usage(windows: [.init(minutes: 300, usedPercentage: 40, resetsAt: t0 + 3600)], recordedAt: t0 + 60)
+        let readings = sample.sharingReadings(["personal": busy, "cto": idle], logins: ["personal": cto, "cto": cto], at: t0 + 60)
+        #expect(readings["cto"]?.windows.map(\.usedPercentage) == [60, 20])
+        #expect(readings["cto"]?.lastRead == t0)
+    }
+
+    @Test func aMoveAwaySkipsTheSameLoginEvenWithRoomLeft() {
+        let half = Usage(windows: [.init(minutes: 300, usedPercentage: 50, resetsAt: t0 + 3600)], recordedAt: t0)
+        let fuller = Usage(windows: [.init(minutes: 300, usedPercentage: 80, resetsAt: t0 + 3600)], recordedAt: t0)
+        let logins = ["personal": cto, "cto": cto]
+        let readings = sample.sharingReadings(["personal": half, "cto": half, "team": fuller], logins: logins, at: t0)
+        #expect(sample.roomiest(.claude, readings, excluding: sample.sameLogin(as: "personal", logins), at: t0)?.id == "team")
     }
 
     @Test func oneUserInTwoOrganizationsIsTwoLogins() {
