@@ -9,15 +9,20 @@ enum Notices {
     /// Notifications need an app bundle; a bare `swift run` has none.
     private static let center = Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
     nonisolated private static let capped = "capped"
+    nonisolated private static let nearing = "nearing"
 
     /// What "Continue" does. The app sets it at launch.
     static var onContinue: ((_ target: String, _ conversation: Sessions.Conversation) -> Void)?
+    /// What "Switch" on a near-limit warning does: makes the account new sessions start on.
+    static var onSwitch: ((_ target: String) -> Void)?
 
     static func prepare() {
         center?.delegate = Presenter.shared
         center?.requestAuthorization(options: [.alert, .sound]) { _, _ in }
         let action = UNNotificationAction(identifier: "continue", title: "Continue There", options: [.foreground])
-        center?.setNotificationCategories([UNNotificationCategory(identifier: capped, actions: [action], intentIdentifiers: [])])
+        let switchAction = UNNotificationAction(identifier: "switch", title: "Switch Now", options: [])
+        center?.setNotificationCategories([UNNotificationCategory(identifier: capped, actions: [action], intentIdentifiers: []),
+                                           UNNotificationCategory(identifier: nearing, actions: [switchAction], intentIdentifiers: [])])
     }
 
     static func ready(_ account: Account, _ usage: Usage?) {
@@ -65,6 +70,16 @@ enum Notices {
              info: ["target": target.id, "id": conversation.id, "folder": conversation.folder])
     }
 
+    /// An account in use fills a limit soon. `target`, when it's the account new sessions start on and
+    /// another has room, is where Switch Now sends them.
+    static func nearing(_ account: Account, _ forecast: Usage.Forecast, switchTo target: Account?, at now: Date) {
+        let minutes = max(1, Int(forecast.capsAt.timeIntervalSince(now) / 60))
+        let title = "\(account.label) fills its \(forecast.window.label) limit in about \(minutes) min"
+        guard let target else { return post("nearing-\(account.id)", title: title, body: "At this pace.") }
+        post("nearing-\(account.id)", title: title, body: "At this pace. Switch new sessions to \(target.label), which has the most left?",
+             category: nearing, info: ["target": target.id])
+    }
+
     private static func post(_ id: String, title: String, body: String, category: String? = nil, info: [String: String] = [:]) {
         let content = UNMutableNotificationContent()
         content.title = title
@@ -82,9 +97,14 @@ enum Notices {
         func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
             -> UNNotificationPresentationOptions { [.banner, .sound] }
 
-        /// Clicking an at-limit notification, or its Continue button, moves the conversation.
+        /// Clicking an at-limit notification, or its Continue button, moves the conversation. A near-limit
+        /// warning's Switch Now switches; clicking the warning itself only dismisses it.
         func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
             let content = response.notification.request.content
+            if content.categoryIdentifier == Notices.nearing {
+                guard response.actionIdentifier == "switch", let target = content.userInfo["target"] as? String else { return }
+                return await MainActor.run { Notices.onSwitch?(target) }
+            }
             guard content.categoryIdentifier == Notices.capped,
                   [UNNotificationDefaultActionIdentifier, "continue"].contains(response.actionIdentifier),
                   let target = content.userInfo["target"] as? String, let id = content.userInfo["id"] as? String,

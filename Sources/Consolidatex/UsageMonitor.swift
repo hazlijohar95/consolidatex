@@ -182,7 +182,9 @@ final class UsageMonitor: ObservableObject {
         }
     }
 
-    private func update(_ readings: [String: Usage], spent: [String: [Origin: Int]], at now: Date) {
+    private func update(_ stored: [String: Usage], spent: [String: [Origin: Int]], at now: Date) {
+        // Accounts on one login share its quota, so each shows, and is switched by, its newest reading.
+        let readings = registry.sharingReadings(stored, logins: identities.compactMapValues(\.login))
         if readings != self.readings { self.readings = readings }
         // A reading written after a missed live read means the account works again (a message renews an
         // expired token), so it clears the miss without waiting up to 5 minutes for the next read.

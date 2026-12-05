@@ -130,6 +130,13 @@ public struct Usage: Codable, Equatable, Sendable {
             .min { $0.capsAt < $1.capsAt }
     }
 
+    /// The shared limit this account fills within `lead` at its current pace, if any. A per-model limit
+    /// stops only that model, so it isn't one.
+    public func capsWithin(_ lead: TimeInterval, at now: Date, active: Bool) -> Forecast? {
+        Usage(windows: sharedWindows, recordedAt: recordedAt).forecast(at: now, active: active)
+            .flatMap { $0.capsAt.timeIntervalSince(now) <= lead ? $0 : nil }
+    }
+
     /// This reading plus the windows of `older` it doesn't report and that haven't reset, each still
     /// dated when it was read. The status line reports two windows, Anthropic's usage API also
     /// per-model ones, and both feed one store.

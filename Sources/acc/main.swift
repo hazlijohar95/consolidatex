@@ -59,14 +59,19 @@ func pad(_ s: String, _ width: Int) -> String {
     s.count >= width ? s : s + String(repeating: " ", count: width - s.count)
 }
 
+/// Every account's last reading, with accounts on one login holding its newest.
+func readings(_ registry: Registry, logins: [String: Identity.Login]? = nil) -> [String: Usage] {
+    registry.sharingReadings(usages.all(registry), logins: logins ?? ClaudeSupport.logins(in: registry))
+}
+
 func tool(named name: String) -> Tool? { Tool.allCases.first { $0.rawValue == name || $0.spec.command == name } }
 
 func rows(_ registry: Registry, tool: Tool? = nil) -> [(Account, String)] {
     let shown = registry.ordered.filter { tool == nil || $0.tool == tool }
-    let usage = usages.all(registry)
     // The login each folder holds now, which can differ from the email recorded when it was added.
     let identities = registry.accounts.reduce(into: [String: Identity]()) { $0[$1.id] = Identity.read($1) }
     let logins = identities.compactMapValues(\.login)
+    let usage = readings(registry, logins: logins)
     let shared = registry.sharedLogins(logins)
     let email = { (a: Account) in identities[a.id]?.email ?? a.email ?? "" }
     let running = Dictionary(grouping: RunningSessions.scan(registry, logins: { logins }), by: \.accountID)
@@ -213,7 +218,9 @@ func statusLine() {
         let fresh = live.droppingWindows(olderThan: claude[account.id], at: now)
         claude[account.id] = (try? usages.store.merge(fresh, over: claude[account.id], for: account.id, at: now)) ?? fresh.merged(over: claude[account.id], at: now)
     }
-    let suggestion = registry.roomiest(.claude, claude, excluding: account?.id, at: now)
+    // Shown from 90% only, and finding logins reads every account's state file, so only then.
+    let nearLimit = account.flatMap { claude[$0.id] }.map { $0.load(at: now) >= 90 } ?? false
+    let suggestion = nearLimit ? registry.roomiest(.claude, registry.sharingReadings(claude, logins: ClaudeSupport.logins(in: registry)), excluding: account?.id, at: now) : nil
     print(StatusLine.render(account: account, usage: account.flatMap { claude[$0.id] }, input: input, suggestion: suggestion, now: now))
 }
 
@@ -255,7 +262,7 @@ func continueSession(_ ref: String?, sessionID: String?, prompt: String?) throws
         throw AccError.usage(sessionID.map { "no conversation \($0) for \(cwd)" } ?? "no Claude Code or Codex conversation found for \(cwd)")
     }
     let tool = session.account.tool
-    guard let target = named ?? registry.roomiest(tool, usages.all(registry), excluding: session.account.id) else {
+    guard let target = named ?? registry.roomiest(tool, readings(registry), excluding: session.account.id) else {
         throw AccError.usage("every other \(tool.spec.name) account is near its limit; name one: acc continue <account>")
     }
     if target.id != session.account.id { try Sessions.copy(session, to: target) }
@@ -424,8 +431,9 @@ func main() throws {
         let toolFilter = args.first.flatMap(tool(named:))
         let registry = try store.load()
         if asJSON {
-            let allUsage = usages.all(registry)
-            let running = Dictionary(grouping: RunningSessions.scan(registry, logins: { ClaudeSupport.logins(in: registry) }), by: \.accountID)
+            let logins = ClaudeSupport.logins(in: registry)
+            let allUsage = readings(registry, logins: logins)
+            let running = Dictionary(grouping: RunningSessions.scan(registry, logins: { logins }), by: \.accountID)
             say(try json(ListStatus.build(registry: registry, usages: allUsage, running: running, tool: toolFilter)))
         } else {
             rows(registry, tool: toolFilter).forEach { say($0.1) }
@@ -443,7 +451,7 @@ func main() throws {
 
     case "auto":
         let registry = try store.load()
-        let usage = usages.all(registry)
+        let usage = readings(registry)
         let picks = registry.mostLeft(usage, tool: args.first.flatMap(tool(named:)))
         guard !picks.isEmpty else { throw AccError.usage("no usage recorded yet; use your accounts for a while first") }
         for best in picks {

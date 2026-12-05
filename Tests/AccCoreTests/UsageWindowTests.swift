@@ -108,6 +108,23 @@ private let api = Usage(windows: [.init(minutes: 300, usedPercentage: 10, resets
     }
 }
 
+@Suite struct CapsSoon {
+    // Half the 5h window used in its first 2 hours, read at t0: it fills 2 hours after t0.
+    private let fiveHour = Usage.Window(minutes: 300, usedPercentage: 50, resetsAt: t0 + 3 * 3600)
+
+    @Test func aWindowFillingWithinTheLeadIsReported() {
+        let usage = Usage(windows: [fiveHour], recordedAt: t0)
+        #expect(usage.capsWithin(1800, at: t0 + 5400, active: true)?.window == fiveHour)
+        #expect(usage.capsWithin(1800, at: t0, active: true) == nil)
+    }
+
+    @Test func aPerModelLimitDoesntCount() {
+        let fable = Usage.Window(minutes: 300, model: "Fable", usedPercentage: 50, resetsAt: t0 + 3 * 3600)
+        #expect(Usage(windows: [fable], recordedAt: t0).forecast(at: t0 + 5400, active: true) != nil)
+        #expect(Usage(windows: [fable], recordedAt: t0).capsWithin(1800, at: t0 + 5400, active: true) == nil)
+    }
+}
+
 @Suite struct ReadingAge {
     @Test func aReadingOlderThanAQuarterHourSaysWhenItWasRead() {
         let reading = Usage(windows: [], recordedAt: t0)

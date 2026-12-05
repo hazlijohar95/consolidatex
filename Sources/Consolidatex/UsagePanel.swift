@@ -432,9 +432,13 @@ private struct UsageRow: View {
             }
             missNote
             if !sharesLogin.isEmpty {
-                Text("Same login as " + sharesLogin.map(\.label).joined(separator: ", ") + " · one quota")
-                    .font(Theme.caption).foregroundStyle(Theme.muted).lineLimit(2)
-                    .help("These folders are logged in to the same Claude account, so they share its limits. Log one in again with another account to get a second quota.")
+                Button(action: actions.logIn) {
+                    (Text("Same login as " + sharesLogin.map(\.label).joined(separator: ", ") + " · one quota · ")
+                        + Text("Log In Again").foregroundColor(Theme.accent))
+                        .font(Theme.caption).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.plain)
+                .help("These folders are logged in to the same Claude account, so they share its limits. Log this one in with another account to get a second quota.")
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 7)
@@ -452,7 +456,11 @@ private struct UsageRow: View {
                 .font(Theme.caption).foregroundStyle(Theme.faint).lineLimit(2)
                 .help("The access token expired. Claude Code renews it the next time this account is used.")
         case nil:
-            EmptyView()
+            // Every 15-second refresh rereads the files, so a reading this old means nothing new was recorded.
+            if let usage, now.timeIntervalSince(usage.recordedAt) >= 900 {
+                Text("Read \(UsageFormat.span(now.timeIntervalSince(usage.recordedAt))) ago")
+                    .font(Theme.caption).foregroundStyle(Theme.faint)
+            }
         }
     }
 

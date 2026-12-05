@@ -219,6 +219,14 @@ func tempHome() -> String {
         #expect(shared["team"] == nil)
     }
 
+    @Test func foldersOnOneLoginShowItsNewestReading() {
+        let busy = Usage(windows: [.init(minutes: 300, usedPercentage: 100, resetsAt: t0 + 3600)], recordedAt: t0)
+        let idle = Usage(windows: [.init(minutes: 300, usedPercentage: 0, resetsAt: t0 - 3600)], recordedAt: t0 - 7 * 3600)
+        let readings = sample.sharingReadings(["personal": busy, "cto": idle], logins: ["personal": cto, "cto": cto])
+        #expect(readings["cto"] == busy)
+        #expect(sample.roomiest(.claude, readings, excluding: "personal", at: t0)?.id != "cto")
+    }
+
     @Test func oneUserInTwoOrganizationsIsTwoLogins() {
         let shared = sample.sharedLogins(["personal": cto, "cto": .init(account: "u-cto", organization: "other")])
         #expect(shared.isEmpty)

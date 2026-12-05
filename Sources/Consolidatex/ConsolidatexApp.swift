@@ -65,6 +65,8 @@ final class Model: ObservableObject {
     private let switcher = FloatingPanel()
     private let panel = FloatingPanel()
     /// The automatic moves still open, per tool, so each can be undone when its account resets.
+    /// Near-limit warnings already shown, one per login and window.
+    private var warned: Set<String> = []
     private var detours: [Tool: Detour] = (UserDefaults.standard.data(forKey: "detours")
         .flatMap { try? JSONDecoder().decode([Tool: Detour].self, from: $0) }) ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(detours), forKey: "detours") }
@@ -75,6 +77,10 @@ final class Model: ObservableObject {
         forwarding = monitor.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         Notices.prepare()
         Notices.onContinue = { [weak self] target, conversation in self?.continueConversation(conversation, on: target) }
+        Notices.onSwitch = { [weak self] target in
+            guard let self, let account = self.registry?.account(id: target) else { return }
+            self.use(account)
+        }
         monitor.onRefresh = { [weak self] changes, now in self?.follow(changes, at: now) }
         hotKeys = [
             HotKey(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(cmdKey | optionKey)) { [weak self] in self?.showQuickSwitcher() },
@@ -197,6 +203,7 @@ final class Model: ObservableObject {
         guard let registry else { return }
         let usage = monitor.readings
         let returned = autoSwitch ? switchAroundLimits(usage, at: now) : []
+        warnNearLimits(usage, at: now)
         for id in changes.ready where !returned.contains(id) {
             if let account = registry.account(id: id) { Notices.ready(account, usage[id]) }
         }
@@ -212,6 +219,22 @@ final class Model: ObservableObject {
                 let conversation = target == nil ? nil : Sessions.latest(account)
                 await MainActor.run { Notices.atLimit(account, continueOn: target, conversation: conversation) }
             }
+        }
+    }
+
+    /// Warns once per window when an account in use will fill a shared limit within 30 minutes, so
+    /// there's time to move before it cuts off.
+    private func warnNearLimits(_ usage: [String: Usage], at now: Date) {
+        guard let registry else { return }
+        let shared = registry.sharedLogins(monitor.identities.compactMapValues(\.login))
+        for account in registry.accounts where monitor.isActive(account, at: now) {
+            guard let forecast = usage[account.id]?.capsWithin(30 * 60, at: now, active: true) else { continue }
+            // Accounts on one login fill one quota, so it's announced once.
+            let login = ([account.id] + (shared[account.id] ?? []).map(\.id)).min() ?? account.id
+            let key = "\(login) \(forecast.window.label) \(forecast.window.resetsAt?.timeIntervalSince1970 ?? 0)"
+            guard warned.insert(key).inserted else { continue }
+            let target = registry.isCurrent(account) ? registry.roomiest(account.tool, usage, excluding: account.id, at: now) : nil
+            Notices.nearing(account, forecast, switchTo: target, at: now)
         }
     }
 
