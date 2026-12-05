@@ -74,6 +74,16 @@ public struct Usage: Codable, Equatable, Sendable {
 
         func limitsSameThing(as other: Window) -> Bool { minutes == other.minutes && model == other.model }
 
+        /// This running window is newer than `other`, a reading of the same limit. Use only grows within
+        /// a window, and a window resets at least its length after the one before, so `other` is older
+        /// when it hasn't started, ends a window earlier, or shows less of this one used.
+        func isNewer(than other: Window, at now: Date) -> Bool {
+            guard let resetsAt, resetsAt > now else { return false }
+            guard let otherResets = other.resetsAt else { return true }
+            let gap = resetsAt.timeIntervalSince(otherResets)
+            return abs(gap) < duration / 2 ? usedPercentage > other.usedPercentage : gap > 0
+        }
+
         public static func label(minutes: Int) -> String {
             minutes <= 0 ? "limit" : minutes % 1440 == 0 ? "\(minutes / 1440)d" : minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes)m"
         }
@@ -129,6 +139,17 @@ public struct Usage: Codable, Equatable, Sendable {
             !windows.contains { $0.limitsSameThing(as: old) } && old.resetsAt.map { $0 > now } ?? false
         }.map { Window(minutes: $0.minutes, model: $0.model, usedPercentage: $0.usedPercentage, resetsAt: $0.resetsAt, readAt: older.readTime(of: $0)) }
         return Usage(windows: windows + kept, recordedAt: recordedAt)
+    }
+
+    /// This reading without the windows `stored` has a newer reading of. Every Claude Code session runs
+    /// the status line with the numbers from its own last request, so an idle session's can be older
+    /// than what another session or the usage API stored. A live read is the server's value now, so
+    /// only the status line's readings go through this.
+    public func droppingWindows(olderThan stored: Usage?, at now: Date) -> Usage {
+        guard let stored else { return self }
+        return Usage(windows: windows.filter { new in
+            !stored.windows.contains { $0.limitsSameThing(as: new) && $0.isNewer(than: new, at: now) }
+        }, recordedAt: recordedAt)
     }
 }
 
@@ -263,10 +284,20 @@ public enum UsageFormat {
     public static func empty(tool: Tool?) -> String { tool == .opencode ? "no usage data" : "no usage yet" }
 
     /// "in 3h", "in 25m", "in 2d".
-    public static func relative(_ date: Date, from now: Date) -> String {
-        let s = max(0, Int(date.timeIntervalSince(now)))
-        if s >= 86_400 { return "in \(s / 86_400)d" }
-        if s >= 3_600 { return "in \(s / 3_600)h" }
-        return "in \(max(1, s / 60))m"
+    public static func relative(_ date: Date, from now: Date) -> String { "in " + span(date.timeIntervalSince(now)) }
+
+    /// "3h", "25m", "2d".
+    public static func span(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds))
+        if s >= 86_400 { return "\(s / 86_400)d" }
+        if s >= 3_600 { return "\(s / 3_600)h" }
+        return "\(max(1, s / 60))m"
+    }
+
+    /// "  · read 9h ago" for a reading older than 15 minutes, else nothing. An idle Claude Code account's
+    /// login runs out, so its usage stops updating until it's used again.
+    public static func age(_ usage: Usage?, at now: Date = Date()) -> String {
+        guard let usage, now.timeIntervalSince(usage.recordedAt) >= 900 else { return "" }
+        return "  · read \(span(now.timeIntervalSince(usage.recordedAt))) ago"
     }
 }

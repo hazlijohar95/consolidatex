@@ -70,7 +70,7 @@ func rows(_ registry: Registry, tool: Tool? = nil) -> [(Account, String)] {
     return shown.map { a in
         let position = registry.ordered.firstIndex(of: a)! + 1
         let mark = registry.isCurrent(a) ? "●" : " "
-        let line = "\(mark) \(position)  \(pad(a.tool.rawValue, 8))  \(pad(a.id, w.id))  \(pad(a.label, w.label))  \(pad(a.email ?? "", w.email))  \(UsageFormat.summary(usage[a.id], tool: a.tool))" + runningNote(running[a.id] ?? [])
+        let line = "\(mark) \(position)  \(pad(a.tool.rawValue, 8))  \(pad(a.id, w.id))  \(pad(a.label, w.label))  \(pad(a.email ?? "", w.email))  \(UsageFormat.summary(usage[a.id], tool: a.tool))" + UsageFormat.age(usage[a.id]) + runningNote(running[a.id] ?? [])
         return (a, line)
     }
 }
@@ -200,7 +200,8 @@ func statusLine() {
     // Claude Code runs this on every update, so each account's file is read once.
     var claude = usages.all(registry, tool: .claude)
     if let live = input.usage(at: now), let account {
-        claude[account.id] = (try? usages.store.merge(live, over: claude[account.id], for: account.id, at: now)) ?? live
+        let fresh = live.droppingWindows(olderThan: claude[account.id], at: now)
+        claude[account.id] = (try? usages.store.merge(fresh, over: claude[account.id], for: account.id, at: now)) ?? fresh.merged(over: claude[account.id], at: now)
     }
     let suggestion = registry.roomiest(.claude, claude, excluding: account?.id, at: now)
     print(StatusLine.render(account: account, usage: account.flatMap { claude[$0.id] }, input: input, suggestion: suggestion, now: now))
@@ -248,7 +249,7 @@ func continueSession(_ ref: String?, sessionID: String?, prompt: String?) throws
         throw AccError.usage("every other \(tool.spec.name) account is near its limit; name one: acc continue <account>")
     }
     if target.id != session.account.id { try Sessions.copy(session, to: target) }
-    let age = UsageFormat.relative(Date(), from: session.modified).replacingOccurrences(of: "in ", with: "")
+    let age = UsageFormat.span(Date().timeIntervalSince(session.modified))
     warn("↪ continuing \(session.id.prefix(8)) (last active \(age) ago on \(session.account.id)) on \(target.id)")
     throw try Runner.locate(tool).exec(account: target, arguments: Sessions.resumeArguments(session) + (prompt.map { [$0] } ?? []))
 }

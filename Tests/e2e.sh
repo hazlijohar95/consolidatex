@@ -147,9 +147,10 @@ check 'acc login retries it'              "$(acc login flaky | tail -1)" 'logged
 in_status() { print -r -- "{\"model\":{\"display_name\":\"Opus\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":$1,\"resets_at\":$(( $(date +%s) + 7200 ))}}}" }
 check 'status line records and nudges'    "$(in_status 95 | CLAUDE_CONFIG_DIR=$H/.claude-cto acc statusline | plain)" '✳ cto · 5h 95% · Opus  ⇢ acc continue haz-team'
 in_status 20 | acc statusline >/dev/null
-check 'usage shows in ls'                 "$(acc ls claude | grep ' cto ' | awk -F'  ' '{print $NF}')" '5h 95% · resets in 1h'
+in_status 90 | CLAUDE_CONFIG_DIR=$H/.claude-cto acc statusline >/dev/null
+check 'ls shows the newest usage'          "$(acc ls claude | grep ' cto ' | awk -F'  ' '{print $NF}')" '5h 95% · resets in 1h'
 mkdir -p $H/.codex/sessions/2026/10/30
-print -r -- '{"timestamp":"2026-10-30T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":40,"window_minutes":300,"resets_at":'$(( $(date +%s) + 3600 ))'},"secondary":null}}}' \
+print -r -- '{"timestamp":"'$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":40,"window_minutes":300,"resets_at":'$(( $(date +%s) + 3600 ))'},"secondary":null}}}' \
   > $H/.codex/sessions/2026/10/30/rollout-2026-10-30T10-00-00-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b.jsonl
 check 'codex usage read from its sessions' "$(acc ls codex | grep codex-default | awk -F'  ' '{print $NF}')" '5h 40%'
 check 'auto picks the roomiest'           "$(acc auto claude | head -1)" 'claude → Claude Code: haz-team  Haz (team)  (default@test)'

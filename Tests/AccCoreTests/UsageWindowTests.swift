@@ -54,6 +54,69 @@ private let api = Usage(windows: [.init(minutes: 300, usedPercentage: 10, resets
     }
 }
 
+/// Every Claude Code session on an account runs the status line with the numbers from its own last
+/// request, so an idle session reports older numbers than a busy one or the usage API.
+@Suite struct ReadingsNeverGoBackwards {
+    private func reading(_ fiveHour: Double, _ week: Double, fiveHourResets: Date? = t0 + 3600, at time: Date) -> Usage {
+        Usage(windows: [.init(minutes: 300, usedPercentage: fiveHour, resetsAt: fiveHourResets),
+                        .init(minutes: 10_080, usedPercentage: week, resetsAt: t0 + 3 * 86_400)], recordedAt: time)
+    }
+
+    /// What `acc statusline` stores.
+    private func statusLine(_ reading: Usage, over stored: Usage, at now: Date) -> Usage {
+        reading.droppingWindows(olderThan: stored, at: now).merged(over: stored, at: now)
+    }
+
+    @Test func anIdleSessionsOlderNumbersDontOverwriteNewerOnes() {
+        let stored = statusLine(reading(4, 75, at: t0 + 36), over: reading(5, 76, at: t0), at: t0 + 36)
+        #expect(stored.windows.map(\.usedPercentage) == [5, 76])
+        #expect(stored.oldestRead == t0)
+    }
+
+    @Test func higherNumbersInTheSameWindowStillArrive() {
+        let stored = statusLine(reading(6, 77, at: t0 + 60), over: reading(5, 76, at: t0), at: t0 + 60)
+        #expect(stored.windows.map(\.usedPercentage) == [6, 77])
+        #expect(stored.oldestRead == t0 + 60)
+    }
+
+    @Test func theSameResetASecondApartIsTheSameWindow() {
+        let stored = statusLine(reading(4, 75, fiveHourResets: t0 + 3599, at: t0 + 30), over: reading(5, 76, at: t0), at: t0 + 30)
+        #expect(stored.windows.map(\.usedPercentage) == [5, 76])
+    }
+
+    @Test func aNewWindowStartsLowerAfterTheOldOneResets() {
+        let stored = statusLine(reading(2, 76, fiveHourResets: t0 + 3600 + 18_000, at: t0 + 3700), over: reading(90, 76, at: t0), at: t0 + 3700)
+        #expect(stored.windows.first?.usedPercentage == 2)
+    }
+
+    @Test func aSessionFromBeforeTheWindowStartedDoesntEndIt() {
+        let stored = statusLine(reading(0, 76, fiveHourResets: nil, at: t0 + 60), over: reading(30, 76, at: t0), at: t0 + 60)
+        #expect(stored.windows.first?.usedPercentage == 30)
+        #expect(stored.windows.first?.resetsAt == t0 + 3600)
+    }
+
+    @Test func aSessionFromTheWindowBeforeDoesntReplaceTheCurrentOne() {
+        let stored = statusLine(reading(95, 76, fiveHourResets: t0 + 3600 - 18_000, at: t0 + 60), over: reading(10, 76, at: t0), at: t0 + 60)
+        #expect(stored.windows.first?.usedPercentage == 10)
+    }
+
+    @Test func aLiveReadIsTheServersNumberEvenWhenLower() throws {
+        let store = UsageStore(registryStore: tempStore())
+        try store.merge(reading(5, 76, at: t0), for: "a", at: t0)
+        try store.merge(reading(3, 70, at: t0 + 300), for: "a", at: t0 + 300)
+        #expect(store.load("a")?.windows.map(\.usedPercentage) == [3, 70])
+    }
+}
+
+@Suite struct ReadingAge {
+    @Test func aReadingOlderThanAQuarterHourSaysWhenItWasRead() {
+        let reading = Usage(windows: [], recordedAt: t0)
+        #expect(UsageFormat.age(reading, at: t0 + 14 * 60) == "")
+        #expect(UsageFormat.age(reading, at: t0 + 9 * 3600) == "  · read 9h ago")
+        #expect(UsageFormat.age(nil, at: t0) == "")
+    }
+}
+
 @Suite struct AskingLive {
     @Test func anAccountInUseIsAskedOnceItsPerModelWindowAges() throws {
         let store = UsageStore(registryStore: tempStore())

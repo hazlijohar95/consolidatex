@@ -105,7 +105,7 @@ Where the numbers come from, by tool:
 | `acc` | Pick an account with fzf. Press 1–9 to jump. |
 | `acc <name>`, `acc codex <name>` | Make it the account new sessions start on. |
 | `claude @<name> …` | Run one session on another account. |
-| `acc ls [--json]` | List accounts with their last known usage and the apps running on each now. `--json` adds per-account usage (load, windows, running apps), `configDirPath`, headroom rank, and a top-level `roomiest` map for tool-routing agents. |
+| `acc ls [--json]` | List accounts with their last known usage, how old it is once it's more than 15 minutes old, and the apps running on each now. `--json` adds per-account usage (load, windows, running apps), `configDirPath`, headroom rank, and a top-level `roomiest` map for tool-routing agents. |
 | `acc auto` | Switch each tool to its account with the most tokens left. |
 | `acc report` | Show the last 7 days: weekly use and hours at a limit, per account. |
 | `acc continue [<name>] [--session <id>] [--prompt <text>]` | Move this folder's latest conversation, or the one with that id, to another account and resume it there, with `<text>` as its next message. Claude Code and Codex only. |
