@@ -208,3 +208,19 @@ func tempHome() -> String {
         #expect(a.id == "work" && a.email == "w@cynco.io" && r.current[.claude] == "work")
     }
 }
+
+@Suite struct SharedLogins {
+    private let cto = Identity.Login(account: "u-cto", organization: "org")
+
+    @Test func foldersOnOneLoginNameEachOther() {
+        let shared = sample.sharedLogins(["personal": cto, "cto": cto, "team": .init(account: "u-haz", organization: "org")])
+        #expect(shared["personal"]?.map(\.id) == ["cto"])
+        #expect(shared["cto"]?.map(\.id) == ["personal"])
+        #expect(shared["team"] == nil)
+    }
+
+    @Test func oneUserInTwoOrganizationsIsTwoLogins() {
+        let shared = sample.sharedLogins(["personal": cto, "cto": .init(account: "u-cto", organization: "other")])
+        #expect(shared.isEmpty)
+    }
+}

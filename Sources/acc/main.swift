@@ -64,13 +64,19 @@ func tool(named name: String) -> Tool? { Tool.allCases.first { $0.rawValue == na
 func rows(_ registry: Registry, tool: Tool? = nil) -> [(Account, String)] {
     let shown = registry.ordered.filter { tool == nil || $0.tool == tool }
     let usage = usages.all(registry)
-    let running = Dictionary(grouping: RunningSessions.scan(registry, logins: { ClaudeSupport.logins(in: registry) }), by: \.accountID)
+    // The login each folder holds now, which can differ from the email recorded when it was added.
+    let identities = registry.accounts.reduce(into: [String: Identity]()) { $0[$1.id] = Identity.read($1) }
+    let logins = identities.compactMapValues(\.login)
+    let shared = registry.sharedLogins(logins)
+    let email = { (a: Account) in identities[a.id]?.email ?? a.email ?? "" }
+    let running = Dictionary(grouping: RunningSessions.scan(registry, logins: { logins }), by: \.accountID)
     let w = (id: shown.map(\.id.count).max() ?? 0, label: shown.map(\.label.count).max() ?? 0,
-             email: shown.map { ($0.email ?? "").count }.max() ?? 0)
+             email: shown.map { email($0).count }.max() ?? 0)
     return shown.map { a in
         let position = registry.ordered.firstIndex(of: a)! + 1
         let mark = registry.isCurrent(a) ? "●" : " "
-        let line = "\(mark) \(position)  \(pad(a.tool.rawValue, 8))  \(pad(a.id, w.id))  \(pad(a.label, w.label))  \(pad(a.email ?? "", w.email))  \(UsageFormat.summary(usage[a.id], tool: a.tool))" + UsageFormat.age(usage[a.id]) + runningNote(running[a.id] ?? [])
+        let line = "\(mark) \(position)  \(pad(a.tool.rawValue, 8))  \(pad(a.id, w.id))  \(pad(a.label, w.label))  \(pad(email(a), w.email))  \(UsageFormat.summary(usage[a.id], tool: a.tool))" + UsageFormat.age(usage[a.id])
+            + (shared[a.id].map { "  · " + UsageFormat.sameLogin(as: $0) } ?? "") + runningNote(running[a.id] ?? [])
         return (a, line)
     }
 }
@@ -158,6 +164,7 @@ func doctor(fix: Bool) throws -> Bool {
     let health = AccountHealth.checkAll(registry, runners: Runner.locateAll())
     var healthy = true
     var emails: [String: String] = [:]
+    let shared = registry.sharedLogins(ClaudeSupport.logins(in: registry))
     let width = registry.accounts.map(\.id.count).max() ?? 0
     for account in registry.ordered {
         let h = health[account.id]!
@@ -172,6 +179,9 @@ func doctor(fix: Bool) throws -> Bool {
             say("✓ \(name)  \(account.tool.spec.name)  \(h.email ?? h.detail ?? "logged in")")
         }
         h.issues.forEach { say("! \(name)  \($0)") }
+        if let others = shared[account.id] {
+            say("! \(name)  \(UsageFormat.sameLogin(as: others)), so they share one quota → acc login \(account.id) to use another")
+        }
     }
     if let shell = ShellInit.Shell.from(path: environment["SHELL"]) {
         if !ShellInit.isInstalled(shell) {

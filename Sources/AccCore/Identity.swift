@@ -33,3 +33,23 @@ public struct Identity: Equatable, Sendable {
         }
     }
 }
+
+extension Registry {
+    /// The other accounts of the same tool logged in as each account. Folders on one login share one
+    /// quota: switching between them gains nothing, and the one not in use stops updating.
+    public func sharedLogins(_ logins: [String: Identity.Login]) -> [String: [Account]] {
+        struct Key: Hashable { let tool: Tool; let login: Identity.Login }
+        let groups = Dictionary(grouping: ordered.compactMap { a in logins[a.id].map { (key: Key(tool: a.tool, login: $0), account: a) } }, by: \.key)
+            .values.map { $0.map(\.account) }.filter { $0.count > 1 }
+        return groups.reduce(into: [:]) { shared, group in
+            for account in group { shared[account.id] = group.filter { $0.id != account.id } }
+        }
+    }
+}
+
+extension UsageFormat {
+    /// "same login as cto", "same login as cto, team".
+    public static func sameLogin(as others: [Account]) -> String {
+        "same login as " + others.map(\.id).joined(separator: ", ")
+    }
+}

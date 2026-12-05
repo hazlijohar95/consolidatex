@@ -192,6 +192,7 @@ private struct ToolSection: View {
     var body: some View {
         let accounts = registry.accounts(for: tool)
         let readings = model.monitor.readings
+        let shared = registry.sharedLogins(model.monitor.identities.compactMapValues(\.login))
         let ready = accounts.filter { readings[$0.id].map { !$0.isCapped(at: now) } ?? false }.count
         let next = registry.roomiest(tool, readings, at: now)
         // With one account there's nothing to pick, so "Next session" and "Most tokens left" would only be noise.
@@ -216,6 +217,7 @@ private struct ToolSection: View {
                          isNext: choosing && next?.id == account.id && readings[account.id] != nil,
                          isActive: model.monitor.isActive(account, at: now),
                          miss: model.monitor.misses[account.id]?.reason,
+                         sharesLogin: shared[account.id] ?? [],
                          login: model.logins[account.id],
                          running: model.monitor.running[account.id] ?? [],
                          mode: focus?.id == account.id ? focus?.mode : nil,
@@ -274,6 +276,8 @@ private struct UsageRow: View {
     let isNext: Bool
     let isActive: Bool
     let miss: LiveUsage.Miss.Reason?
+    /// Other accounts logged in as this one, so sharing its quota.
+    let sharesLogin: [Account]
     let login: Model.Login?
     let running: [AppCount]
     let mode: RowFocus.Mode?
@@ -427,6 +431,11 @@ private struct UsageRow: View {
                 .padding(.top, 2)
             }
             missNote
+            if !sharesLogin.isEmpty {
+                Text("Same login as " + sharesLogin.map(\.label).joined(separator: ", ") + " · one quota")
+                    .font(Theme.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                    .help("These folders are logged in to the same Claude account, so they share its limits. Log one in again with another account to get a second quota.")
+            }
         }
         .padding(.horizontal, 8).padding(.vertical, 7)
         .contentShape(Rectangle())
