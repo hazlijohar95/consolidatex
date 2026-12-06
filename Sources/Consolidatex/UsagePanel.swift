@@ -139,6 +139,9 @@ struct UsagePanel: View {
                 Divider()
                 Button("Use the Accounts with the Most Room") { model.useRoomiest() }
                 Divider()
+                if model.updater.isAvailable {
+                    Button("Check for Updates…") { model.updater.check() }
+                }
                 Button("Quit Consolidatex") { NSApplication.shared.terminate(nil) }
             } label: {
                 Image(systemName: "ellipsis")

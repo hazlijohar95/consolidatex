@@ -57,6 +57,7 @@ final class Model: ObservableObject {
 
     let store = RegistryStore.standard()
     let monitor: UsageMonitor
+    let updater = Updater()
     let shell = ShellInit.Shell.from(path: ProcessInfo.processInfo.environment["SHELL"])
     private var watcher: DispatchSourceFileSystemObject?
     private var forwarding: AnyCancellable?
