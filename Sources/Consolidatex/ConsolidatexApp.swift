@@ -51,7 +51,7 @@ final class Model: ObservableObject {
     @Published var autoSwitch = UserDefaults.standard.object(forKey: "autoSwitch") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(autoSwitch, forKey: "autoSwitch")
-            if !autoSwitch { detours = [:] }
+            if !autoSwitch { follower.detours = [:] }
         }
     }
 
@@ -64,12 +64,21 @@ final class Model: ObservableObject {
     private var hotKeys: [HotKey] = []
     private let switcher = FloatingPanel()
     private let panel = FloatingPanel()
-    /// Near-limit warnings already shown, one per login and window.
-    private var warned: Set<String> = []
-    /// The automatic moves still open, per tool, so each can be undone when its account resets.
-    private var detours: [Tool: Detour] = (UserDefaults.standard.data(forKey: "detours")
-        .flatMap { try? JSONDecoder().decode([Tool: Detour].self, from: $0) }) ?? [:] {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(detours), forKey: "detours") }
+    /// Open detours and near-limit warnings already posted, kept across relaunches so neither a move
+    /// back nor a warning is lost or repeated.
+    private var follower = LimitFollower(
+        detours: Model.saved([Tool: Detour].self, "detours") ?? [:],
+        warned: Model.saved([String: Date].self, "nearLimitWarnings") ?? [:]
+    ) {
+        didSet {
+            guard follower != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(follower.detours), forKey: "detours")
+            UserDefaults.standard.set(try? JSONEncoder().encode(follower.warned), forKey: "nearLimitWarnings")
+        }
+    }
+
+    private static func saved<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
     }
 
     init() {
@@ -180,7 +189,7 @@ final class Model: ObservableObject {
         lastError = nil
         guard edit({ try $0.use(account.id) }) != nil else { return }
         // A pick by hand ends any automatic move for that tool.
-        detours[account.tool] = nil
+        follower.detours[account.tool] = nil
         offerTerminal = !terminalFollows && !UserDefaults.standard.bool(forKey: "terminalOfferDeclined")
     }
 
@@ -198,66 +207,36 @@ final class Model: ObservableObject {
 
     // MARK: Following usage
 
-    /// After each usage refresh: announce resets, move new sessions off capped accounts and back,
-    /// and offer to move the conversation of an account that hit its limit while in use.
+    /// After each usage refresh, does what `LimitFollower` decides: the moves through the store, the
+    /// rest as notices and terminal windows.
     private func follow(_ changes: UsageMonitor.LimitChanges, at now: Date) {
         guard let registry else { return }
-        let usage = monitor.readings
-        let returned = autoSwitch ? switchAroundLimits(usage, at: now) : []
-        warnNearLimits(usage, at: now)
-        // Accounts on one login reset together, so each login is announced once.
-        var announced = returned.reduce(into: Set<String>()) { $0.formUnion(registry.sameLogin(as: $1, monitor.logins)) }
-        for id in changes.ready where !announced.contains(id) {
-            announced.formUnion(registry.sameLogin(as: id, monitor.logins))
-            if let account = registry.account(id: id) { Notices.ready(account, usage[id]) }
-        }
-        for id in changes.capped {
-            guard let account = registry.account(id: id), Sessions.supports(account.tool), monitor.isActive(account, at: now) else { continue }
-            let target = registry.roomiest(account.tool, usage, excluding: registry.sameLogin(as: id, monitor.logins), at: now)
-            if continueAutomatically, let target {
+        let active = Set(registry.accounts.filter { monitor.isActive($0, at: now) }.map(\.id))
+        var follower = self.follower
+        let notices = follower.follow(
+            registry, usage: monitor.readings, logins: monitor.logins, active: active,
+            capped: changes.capped, ready: changes.ready,
+            autoSwitch: autoSwitch, continueAutomatically: continueAutomatically, at: now
+        ) { pick in edit({ try $0.use(pick.id) }) != nil }
+        self.follower = follower
+        for notice in notices {
+            switch notice {
+            case let .switched(from, to, returning, until):
+                Notices.switched(from: from, to: to, returning: returning, until: until)
+            case let .nearing(account, forecast, target):
+                Notices.nearing(account, forecast, switchTo: target, at: now)
+            case let .ready(account, usage):
+                Notices.ready(account, usage)
+            case let .continueRunning(account, target):
                 continueRunning(account, on: target, at: now)
-                continue
+            case let .atLimit(account, target):
+                // Finding the conversation reads the account's transcripts, so it stays off the main thread.
+                Task.detached {
+                    let conversation = target == nil ? nil : Sessions.latest(account)
+                    await MainActor.run { Notices.atLimit(account, continueOn: target, conversation: conversation) }
+                }
             }
-            // Finding the conversation reads the account's transcripts, so it stays off the main thread.
-            Task.detached {
-                let conversation = target == nil ? nil : Sessions.latest(account)
-                await MainActor.run { Notices.atLimit(account, continueOn: target, conversation: conversation) }
-            }
         }
-    }
-
-    /// Warns once per window when an account in use will fill a shared limit within 30 minutes, so
-    /// there's time to move before it cuts off.
-    private func warnNearLimits(_ usage: [String: Usage], at now: Date) {
-        guard let registry else { return }
-        for account in registry.accounts where monitor.isActive(account, at: now) {
-            guard let forecast = usage[account.id]?.capsWithin(30 * 60, at: now, active: true) else { continue }
-            // Accounts on one login fill one quota, so it's announced once. Sources report one reset a
-            // second or a fraction apart, so it's keyed to the nearest 10 minutes.
-            let login = registry.sameLogin(as: account.id, monitor.logins)
-            let reset = Int(((forecast.window.resetsAt?.timeIntervalSince1970 ?? 0) / 600).rounded())
-            guard warned.insert("\(login.sorted()) \(forecast.window.label) \(reset)").inserted else { continue }
-            let target = registry.isCurrent(account) ? registry.roomiest(account.tool, usage, excluding: login, at: now) : nil
-            Notices.nearing(account, forecast, switchTo: target, at: now)
-        }
-    }
-
-    /// Applies `Registry.autoPick` to every tool with a choice. Returns the accounts it moved back to.
-    private func switchAroundLimits(_ usage: [String: Usage], at now: Date) -> Set<String> {
-        guard let registry else { return [] }
-        var returned: Set<String> = []
-        for tool in registry.tools where registry.accounts(for: tool).count > 1 {
-            guard let current = registry.current(for: tool) else { continue }
-            // Someone picked by hand since the move, so it's theirs now.
-            if let detour = detours[tool], detour.to != current.id { detours[tool] = nil }
-            guard let pick = registry.autoPick(tool, usage, detour: detours[tool], at: now) else { continue }
-            let returning = detours[tool]?.from == pick.id
-            guard edit({ try $0.use(pick.id) }) != nil else { continue }
-            detours[tool] = Detour.after(moving: current.id, to: pick.id, existing: detours[tool])
-            if returning { returned.insert(pick.id) }
-            Notices.switched(from: current, to: pick, returning: returning, until: usage[current.id]?.limitingWindow(at: now)?.resetsAt)
-        }
-        return returned
     }
 
     /// Moves `account`'s latest conversation to the account with the most left, and resumes it in the picked terminal.
