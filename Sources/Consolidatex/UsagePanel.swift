@@ -8,7 +8,7 @@ struct MenuBarLabel: View {
     /// Its own clock: a window that resets drops to 0% by the time alone, and nothing is published
     /// then. A TimelineView doesn't tick in a menu bar label.
     @State private var now = Date()
-    private static let minutes = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    private static let minutes = Timer.publish(every: 60, tolerance: 10, on: .main, in: .common).autoconnect()
 
     var body: some View {
         let account = model.accountInUse(at: now) ?? model.registry.flatMap { r in r.tools.first.flatMap(r.current(for:)) }

@@ -72,6 +72,8 @@ final class UsageMonitor: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        // Lets macOS fire this with other wakeups instead of waking the CPU on the exact second.
+        timer?.tolerance = 3
     }
 
     /// Each Claude account's login, as last read.

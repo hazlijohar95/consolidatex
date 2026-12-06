@@ -152,7 +152,8 @@ check 'ls shows the newest usage'          "$(acc ls claude | grep ' cto ' | awk
 mkdir -p $H/.codex/sessions/2026/10/30
 print -r -- '{"timestamp":"'$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":40,"window_minutes":300,"resets_at":'$(( $(date +%s) + 3600 ))'},"secondary":null}}}' \
   > $H/.codex/sessions/2026/10/30/rollout-2026-10-30T10-00-00-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b.jsonl
-check 'codex usage read from its sessions' "$(acc ls codex | grep codex-default | awk -F'  ' '{print $NF}')" '5h 40%'
+# Only the usage: a codex running on the machine the tests run on adds "running in …" to the row.
+check 'codex usage read from its sessions' "$(acc ls codex | grep codex-default | grep -o '5h [0-9]*%')" '5h 40%'
 check 'auto picks the roomiest'           "$(acc auto claude | head -1)" 'claude → Claude Code: haz-team  Haz (team)  (default@test)'
 check 'ls --json has roomiest key'        "$(acc ls --json | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print("ok" if "roomiest" in d else "fail")')" ok
 check 'ls --json has usage.load for cto' "$(acc ls --json | python3 -I -c 'import json,sys; d=json.load(sys.stdin); a=next((a for a in d["accounts"] if a["id"]=="cto"),None); print(int(a["usage"]["load"]) if a and a.get("usage") else "none")')" 95
