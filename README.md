@@ -17,7 +17,7 @@ Website: [hazlijohar95.github.io/consolidatex](https://hazlijohar95.github.io/co
 
 ## Install
 
-**[Download Consolidatex for Mac](https://github.com/hazlijohar95/consolidatex/releases/latest/download/Consolidatex.dmg)** (macOS 13 or later, Apple silicon and Intel). Open the disk image, drag Consolidatex to Applications, and open it. The app is signed and notarized by Apple. Then run this once in a terminal; setup puts `acc` on your PATH:
+**[Download Consolidatex for Mac](https://github.com/hazlijohar95/consolidatex/releases/latest/download/Consolidatex.dmg)** (macOS 13 or later, Apple silicon and Intel). Open the disk image, drag Consolidatex to Applications, and open it. The app is signed and notarized by Apple, and updates itself. Then run this once in a terminal; setup puts `acc` on your PATH:
 
 ```
 /Applications/Consolidatex.app/Contents/MacOS/acc setup
