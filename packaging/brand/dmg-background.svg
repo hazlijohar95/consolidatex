@@ -20,5 +20,5 @@
     <path d="M262 190 H 374" stroke-dasharray="1 6"/>
     <path d="M370 183 L 378 190 L 370 197"/>
   </g>
-  <text x="320" y="376" text-anchor="middle" font-family="Menlo, monospace" font-size="11" fill="#808080">drag consolidatex into applications, then open it</text>
+  <text x="320" y="372" text-anchor="middle" font-family="Menlo, monospace" font-size="11" fill="#808080">drag consolidatex into applications, then open it</text>
 </svg>

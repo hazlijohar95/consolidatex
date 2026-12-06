@@ -13,7 +13,8 @@ symlinks = {"Applications": "/Applications"}
 icon = os.path.join(app, "Contents", "Resources", "AppIcon.icns")
 
 background = os.path.join(here, "dmg-background.tiff")
-window_rect = ((200, 160), (640, 400))
+# Finder counts the title bar in the window's height, so the content area gets 400 of these 428.
+window_rect = ((200, 120), (640, 428))
 show_status_bar = False
 show_tab_view = False
 show_toolbar = False

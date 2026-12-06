@@ -54,7 +54,7 @@
     font: 15px/1.6 var(--sans); color: var(--text); background: var(--bg);
     -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
   }
-  ::selection { background: var(--blue); color: #fff; }
+  ::selection { background: #3b5cf6; color: #fff; }
   a { color: inherit; text-decoration: none; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
   :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -166,7 +166,7 @@
 
   @media (hover: hover) and (pointer: fine) {
     nav a:hover, nav a:hover span, footer a:hover, footer button:hover, .copy:hover, .tabs button:hover { color: var(--ink); }
-    .button:hover { background: var(--blue); color: #fff; }
+    .button:hover { background: #3b5cf6; color: #fff; }
     .button.neutral:hover { background: var(--border); color: var(--ink); }
     .lead a:hover, p a:hover { color: var(--blue); }
   }
@@ -244,7 +244,7 @@
         <p class="lead">Each tool already lets you log in to more than one account. Consolidatex keeps track of them, so <a href="https://github.com/hazlijohar95/consolidatex#watch-your-usage">you always know which one has room</a>.</p>
         <ul class="features">
           <li><strong>Usage at a glance</strong><span>Every account's 5-hour and weekly limits, with a countdown to the next reset.</span></li>
-          <li><strong>Switch in one keystroke</strong><span>Press <kbd>⌥⌘A</kbd> anywhere. The next session you start runs on that account.</span></li>
+          <li><strong>Switch from anywhere</strong><span>Press <kbd>⌥⌘A</kbd>, pick an account, press Return. The next session you start runs on it.</span></li>
           <li><strong>Moves at the limit</strong><span>When an account caps, new sessions go to the one with the most left, and come back after it resets.</span></li>
           <li><strong>Picks up the conversation</strong><span>Resume a conversation the limit cut off on another account, in your own terminal.</span></li>
           <li><strong>Warns you first</strong><span>A notification when an account will fill before it resets at your current pace.</span></li>
@@ -271,7 +271,7 @@
       <div class="body">
         <ol class="steps">
           <li><span class="n">01</span><div><h3>Download</h3><p>Open the disk image and drag Consolidatex to Applications. It's signed and notarized by Apple, so macOS opens it like any app from the web.</p></div></li>
-          <li><span class="n">02</span><div><h3>Run setup once</h3><p>In a terminal, run <code>~/Applications/Consolidatex.app/Contents/MacOS/acc setup</code>, or <code>/Applications/…</code> if you put it there. It imports the accounts you already have and asks before each step.</p></div></li>
+          <li><span class="n">02</span><div><h3>Run setup once</h3><p>In a terminal, run <code>/Applications/Consolidatex.app/Contents/MacOS/acc setup</code>. It imports the accounts you already have and asks before each step.</p></div></li>
           <li><span class="n">03</span><div><h3>Pick an account</h3><p>Click one in the menu bar, press <kbd>⌥⌘A</kbd>, or run <code>acc &lt;name&gt;</code>. New sessions in any terminal start on it.</p></div></li>
         </ol>
         <div class="row">
