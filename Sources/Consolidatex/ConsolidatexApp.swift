@@ -106,6 +106,7 @@ final class Model: ObservableObject {
                 self?.adoptNewAccounts()
             }
         }
+        discovery?.tolerance = 10
     }
 
     var registry: Registry? {
