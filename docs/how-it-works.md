@@ -19,7 +19,7 @@ The account on a tool's default folder runs with the variable unset. Setting it 
 ## Three layers
 
 - `Sources/AccCore` is the model. It has no UI and no process-wide state. It holds the account registry, the rules for changing it, the per-tool knowledge, and usage.
-- `Sources/acc/main.swift` is the `acc` command. It parses arguments and calls AccCore.
+- `Sources/acc` is the `acc` command. `main.swift` parses arguments and calls the commands in `Commands.swift` and `Setup.swift`, which call AccCore.
 - `Sources/Consolidatex` is the menu bar app. `Model` owns the registry state and `UsageMonitor` owns usage. The SwiftUI views are `UsagePanel` and `AccountsView`. The app is macOS only; `Package.swift` leaves it out elsewhere.
 
 AccCore and `acc` also build on Linux. Code that differs by platform sits behind `#if` in one place each: the process table (`ProcessTable+Darwin.swift`, `ProcessTable+Linux.swift`), where Claude's login is read, extended attributes (through `Sources/CXattr`, since Swift's Glibc module leaves out `<sys/xattr.h>`), and file times. `script/linux` runs the whole test suite in a Linux container, and CI runs it on every push.
@@ -53,7 +53,7 @@ A rule that both the CLI and the app need belongs in AccCore. If a view starts d
 
 `acc setup` adds one line to the shell's startup file, for example `eval "$(acc shell-init zsh)"`. That line defines `claude`, `codex` and `opencode` as shell functions, each of which runs `acc launch <tool> -- "$@"`. When `acc` isn't on the PATH, as for an app dragged to Applications from the disk image, setup writes the line with `acc`'s path instead, and `shell-init` gives the functions that same path. It runs at every shell start, so a new `acc` changes the functions without touching the startup file. They are written `function claude { … }`, because `claude() { … }` under an alias named `claude` is an error in zsh and bash that stops the whole hook. An alias still wins when typed. One that starts with the command, such as `alias claude='claude --flag'`, reaches the function. One that points elsewhere skips acc, and `acc doctor` reports one in the startup file.
 
-`launch` in `main.swift` picks the account in this order:
+`launch` in `Commands.swift` picks the account in this order:
 
 1. If the first argument is `@name`, use that account once.
 2. If the tool's variable is already set, for example inherited from a parent session, leave it alone.

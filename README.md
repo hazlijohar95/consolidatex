@@ -133,6 +133,7 @@ Each tool logs itself in and keeps its own credentials. acc never copies them.
 
 - To name accounts, acc reads the email and plan from Claude Code's `.claude.json` and from the ID token in Codex's `auth.json`.
 - The `acc` command and the status line make no network calls.
+- The app from the disk image asks GitHub once a day whether there is a newer release, and asks you before it installs one. The check sends nothing about your accounts. Homebrew and source builds never check.
 - The menu bar app asks Codex for its usage through `codex app-server`. Codex sends that request with its own login, so no credential passes through acc.
 - To show which apps run which account, the app reads the running `claude`, `codex` and `opencode` processes. From each one's environment it takes only the variable that names its account folder, or, for Claude desktop's sessions, the account and organization IDs of its login. It never reads or keeps anything else, such as login tokens.
 - With live Claude usage on, the app sends each Claude account's login token to Anthropic's usage endpoint, the one behind Claude Code's `/usage`, and nowhere else. It is off until you turn it on.
