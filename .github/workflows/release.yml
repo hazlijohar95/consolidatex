@@ -53,8 +53,25 @@ jobs:
           identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
 
+      # Updates turn on for signed releases once SPARKLE_PRIVATE_KEY (secret) and SPARKLE_PUBLIC_KEY
+      # (variable) hold an EdDSA key pair from Sparkle's generate_keys. The bundle then reads the appcast
+      # this workflow attaches to the newest release.
       - name: Bundle
-        run: script/bundle "$PRODUCTS" dist/Consolidatex.app "${VERSION#v}" "${{ steps.signing.outputs.identity }}"
+        id: bundle
+        env:
+          IDENTITY: ${{ steps.signing.outputs.identity }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          REPO: ${{ github.repository }}
+        run: |
+          feed=()
+          if [ "$IDENTITY" != "-" ] && [ -n "$SPARKLE_PRIVATE_KEY" ] && [ -n "$SPARKLE_PUBLIC_KEY" ]; then
+            feed=("https://github.com/$REPO/releases/latest/download/appcast.xml" "$SPARKLE_PUBLIC_KEY")
+            echo "updates=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "no signing identity or Sparkle keys; this release won't update itself"
+          fi
+          script/bundle "$PRODUCTS" dist/Consolidatex.app "${VERSION#v}" "$IDENTITY" "${feed[@]}"
 
       - name: Notarize
         if: steps.signing.outputs.identity != '-'
@@ -72,7 +89,7 @@ jobs:
       - name: Package
         run: |
           cd dist
-          ditto -c -k --keepParent Consolidatex.app Consolidatex.zip
+          ditto -c -k --sequesterRsrc --keepParent Consolidatex.app Consolidatex.zip
           python3 -m venv "$RUNNER_TEMP/dmgbuild"
           "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet dmgbuild==2.0.0
           DMGBUILD="$RUNNER_TEMP/dmgbuild/bin/dmgbuild" ../script/dmg Consolidatex.app Consolidatex.dmg
@@ -88,6 +105,36 @@ jobs:
           codesign --force --timestamp --sign "$IDENTITY" dist/Consolidatex.dmg
           xcrun notarytool submit dist/Consolidatex.dmg --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
           xcrun stapler staple dist/Consolidatex.dmg
+
+      # Signs the zip Sparkle downloads, which holds the stapled app, and points at this release's copy
+      # of it: releases/latest/download would hand an older app the zip of whatever is newest by then.
+      - name: Appcast
+        if: steps.bundle.outputs.updates == 'yes'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          REPO: ${{ github.repository }}
+        run: |
+          key="$RUNNER_TEMP/sparkle_key"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$key"
+          signature=$(.build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file "$key" dist/Consolidatex.zip)
+          rm -f "$key"
+          cat > dist/appcast.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>Consolidatex</title>
+              <item>
+                <title>Consolidatex ${VERSION#v}</title>
+                <link>https://github.com/$REPO/releases/tag/$VERSION</link>
+                <sparkle:version>${VERSION#v}</sparkle:version>
+                <sparkle:shortVersionString>${VERSION#v}</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
+                <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+                <enclosure url="https://github.com/$REPO/releases/download/$VERSION/Consolidatex.zip" $signature type="application/octet-stream"/>
+              </item>
+            </channel>
+          </rss>
+          EOF
 
       - name: Checksums and formula
         env:
@@ -105,7 +152,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$VERSION" --generate-notes \
-            dist/Consolidatex.dmg dist/Consolidatex.zip dist/SHA256SUMS dist/consolidatex.rb
+            dist/Consolidatex.dmg dist/Consolidatex.zip dist/SHA256SUMS dist/consolidatex.rb $(ls dist/appcast.xml 2>/dev/null)
 
       # Needs HOMEBREW_TAP_DEPLOY_KEY: the private half of a deploy key with write access to
       # <owner>/homebrew-tap, so the workflow can write that one repository and nothing else.

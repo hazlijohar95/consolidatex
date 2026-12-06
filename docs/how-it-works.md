@@ -163,6 +163,12 @@ The look follows opencode's design tokens, in `Theme`: solid surfaces (`backgrou
 
 In the panel, clicking an account asks for confirmation before switching, because a switch changes every terminal's next session. After the first switch, if the shell line is missing, the panel offers to add it and to turn on the status line. Right-click opens **Rename…**, **Log In Again** and **Show in Finder**. Each row's interaction is one `RowFocus` value: confirming, renaming, or none. A row receives everything it can do as one `RowActions` value, so a row only displays and calls back.
 
+## Updates
+
+The app from the disk image updates itself through Sparkle. `release.yml` signs `Consolidatex.zip` with an EdDSA key, writes `appcast.xml` naming that release's zip, and attaches both to the release. Every release's bundle asks `releases/latest/download/appcast.xml`, so an old app always finds the newest. Sparkle checks once a day without asking first (`SUEnableAutomaticChecks`), and asks before it installs. **Check for Updates…** in the panel's menu checks now.
+
+Only `script/bundle` given a feed URL and public key writes `SUFeedURL` into Info.plist, and release builds are the only ones that pass them. `Updater` starts Sparkle only when the key is there. A Homebrew or `script/install` build therefore never replaces itself inside Homebrew's prefix, and has no menu item. Every bundle still carries `Sparkle.framework`, which the app links. Its XPC services are removed, since they serve only sandboxed apps.
+
 ## Moving a conversation
 
 `acc continue` finds the newest Claude Code or Codex conversation started in the current folder, in any account. It copies the conversation to the target account, then resumes it there. A Claude Code conversation is a transcript in `projects/<folder slug>/` plus a folder of subagent transcripts beside it. A Codex conversation is one rollout file under `sessions/YYYY/MM/DD/`. opencode keeps conversations in a database, so they can't move.

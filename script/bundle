@@ -1,23 +1,43 @@
 #!/bin/zsh
-# Assembles Consolidatex.app from built products. Used by script/install and CI.
-#   script/bundle <products dir> <output .app path> <version> [signing identity]
-# Without an identity the app is ad-hoc signed (fine for local builds).
+# Assembles Consolidatex.app from built products. Used by script/install, Homebrew and CI.
+#   script/bundle <products dir> <output .app path> <version> [signing identity [feed URL public EdDSA key]]
+# Without an identity the app is ad-hoc signed (fine for local builds). Only a bundle given a feed
+# updates itself through Sparkle; the others are updated by whatever built them.
 set -eu
-products=$1 out=$2 version=$3 identity=${4:--}
+products=$1 out=$2 version=$3 identity=${4:--} feed=${5:-} key=${6:-}
 root=${0:A:h:h}
+[[ -n $feed && -z $key ]] && { print -u2 "bundle: a feed needs its public EdDSA key"; exit 1 }
 
 rm -rf "$out"
-mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
+mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources" "$out/Contents/Frameworks"
 install -m 755 "$products/Consolidatex" "$out/Contents/MacOS/Consolidatex"
 # The CLI ships inside the app so one build (and the Homebrew formula) provides both.
 install -m 755 "$products/acc" "$out/Contents/MacOS/acc"
 install -m 644 "$root/app/AppIcon.icns" "$out/Contents/Resources/AppIcon.icns"
 sed "s/__VERSION__/$version/g" "$root/app/Info.plist" > "$out/Contents/Info.plist"
 
-if [[ $identity == - ]]; then
-  codesign --force --sign - "$out/Contents/MacOS/acc"
-  codesign --force --sign - "$out"
-else
-  codesign --force --options runtime --timestamp --sign "$identity" "$out/Contents/MacOS/acc"
-  codesign --force --options runtime --timestamp --sign "$identity" "$out"
+# ditto keeps the framework's symlinks. Its XPC services are only for sandboxed apps, and this one isn't.
+sparkle=$out/Contents/Frameworks/Sparkle.framework
+ditto "$products/Sparkle.framework" "$sparkle"
+rm -rf "$sparkle/XPCServices" "$sparkle/Versions/B/XPCServices"
+
+if [[ -n $feed ]]; then
+  plist=$out/Contents/Info.plist
+  plutil -insert SUFeedURL -string "$feed" "$plist"
+  plutil -insert SUPublicEDKey -string "$key" "$plist"
+  plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
 fi
+
+# Inside out, as Sparkle's documentation orders it, and without --deep.
+sign() {
+  if [[ $identity == - ]]; then
+    codesign --force --sign - "$1"
+  else
+    codesign --force --options runtime --timestamp --sign "$identity" "$1"
+  fi
+}
+sign "$sparkle/Versions/B/Autoupdate"
+sign "$sparkle/Versions/B/Updater.app"
+sign "$sparkle"
+sign "$out/Contents/MacOS/acc"
+sign "$out"
