@@ -13,6 +13,8 @@ $ acc ls
 
 The `●` marks the account that new sessions of that tool start on.
 
+Website: [hazlijohar95.github.io/consolidatex](https://hazlijohar95.github.io/consolidatex/)
+
 ## Install
 
 **[Download Consolidatex for Mac](https://github.com/hazlijohar95/consolidatex/releases/latest/download/Consolidatex.dmg)** (macOS 13 or later, Apple silicon and Intel). Open the disk image, drag Consolidatex to Applications, and open it. The app is signed and notarized by Apple. Then run `~/Applications/Consolidatex.app/Contents/MacOS/acc setup` or, if you moved it to /Applications, `/Applications/Consolidatex.app/Contents/MacOS/acc setup` once in a terminal; setup puts `acc` on your PATH.

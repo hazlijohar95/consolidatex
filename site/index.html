@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consolidatex · every AI coding subscription in one menu bar</title>
+<meta name="description" content="Run several Claude Code, Codex and opencode accounts on one Mac. See what each has left, and switch before you hit a limit. Free and open source.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fbfbfb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0c0c" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Consolidatex">
+<meta property="og:description" content="Every AI coding subscription in one menu bar. See what each account has left, and switch before you hit a limit.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hazlijohar95.github.io/consolidatex/">
+<meta property="og:image" content="https://hazlijohar95.github.io/consolidatex/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>
+  // Applies a saved theme before first paint, so the page never flashes the wrong one.
+  (() => {
+    const t = localStorage.getItem("consolidatex-theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#fbfbfb, #0c0c0c);
+    --raised: light-dark(#ffffff, #161616);
+    --weak: light-dark(#f5f5f5, #1a1a1a);
+    --weaker: light-dark(#eeeeee, #242424);
+    --border: light-dark(#e0e0e0, #2e2e2e);
+    --border-strong: light-dark(#d2d2d2, #4b4b4b);
+    --faint: light-dark(#888888, #6a6a6a);
+    --muted: light-dark(#6b6b6b, #8f8f8f);
+    --text: light-dark(#5c5c5c, #aeaeae);
+    --ink: light-dark(#161616, #fafafa);
+    --on-ink: light-dark(#ffffff, #0c0c0c);
+    --blue: light-dark(#3b5cf6, #a2bcff);
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, system-ui, "Inter", "Segoe UI", sans-serif;
+    --ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --edge: 1.5rem;
+    --gutter: 1rem;
+    --space: 4.5rem;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+  body {
+    font: 15px/1.6 var(--sans); color: var(--text); background: var(--bg);
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--blue); color: #fff; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  code, kbd, .mono { font-family: var(--mono); }
+
+  .page { max-width: 72rem; margin: 0 auto; padding: 0 var(--edge); }
+
+  /* Header: the mark and a numbered mono index. */
+  header { display: flex; align-items: center; justify-content: space-between; height: 4.5rem; }
+  .brand { display: flex; align-items: center; gap: .625rem; font: 15px var(--mono); color: var(--ink); }
+  .brand img { width: 26px; height: 26px; }
+  nav ul { display: flex; gap: 1.5rem; list-style: none; font: 14px var(--mono); }
+  nav a { color: var(--muted); transition: color 150ms ease; }
+  nav a span { color: var(--faint); transition: color 150ms ease; }
+
+  /* Hero */
+  .hero { padding-top: 4rem; }
+  h1 {
+    font: 400 clamp(2rem, 1rem + 4.2vw, 3.75rem)/1.05 var(--mono); letter-spacing: -0.035em;
+    color: var(--ink); text-wrap: balance; max-width: 18ch;
+  }
+  .lead { margin-top: 1.5rem; max-width: 36rem; font-size: 18px; line-height: 1.45; color: var(--text); text-wrap: pretty; }
+  .lead strong { color: var(--ink); font-weight: inherit; }
+  .actions { margin-top: 2.25rem; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
+  .button {
+    display: inline-flex; align-items: center; gap: .625rem; height: 2.5rem; padding: 0 1.125rem;
+    background: var(--ink); color: var(--on-ink); font: 500 14px var(--sans); white-space: nowrap;
+    transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease);
+  }
+  .button:active { transform: scale(.985); }
+  .button.neutral { background: var(--weaker); color: var(--ink); }
+  .button svg { width: 16px; height: 16px; }
+  .note { font: 13px var(--mono); color: var(--muted); }
+
+  /* Install: tabs and a command that copies, sharing one hairline. */
+  .install { margin-top: 1.5rem; display: flex; max-width: 48rem; font: 13px var(--mono); }
+  .tabs { display: flex; border: 1px solid var(--border); border-right: 0; flex-shrink: 0; }
+  .tabs button { padding: 0 .875rem; height: 2.5rem; color: var(--faint); transition: color 150ms ease, background-color 150ms ease; }
+  .tabs button[aria-selected="true"] { background: var(--weaker); color: var(--ink); }
+  .command { flex: 1; min-width: 0; min-height: 2.5rem; display: flex; align-items: center; border: 1px solid var(--border); }
+  .command code { flex: 1; min-width: 0; padding: 0 .875rem; color: var(--ink); white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .command code::before { content: "$ "; color: var(--faint); }
+  .copy { align-self: stretch; min-width: 8ch; padding: 0 .75rem; color: var(--muted); transition: color 150ms ease; }
+  .copy:active { scale: .97; }
+
+  /* The product, as it prints in a terminal. Dark in both themes. */
+  .shot {
+    margin-top: var(--space); background: #161616; color: #aeaeae; border: 1px solid light-dark(#161616, #2e2e2e);
+    font: 13px/1.75 var(--mono); overflow-x: auto;
+  }
+  .shot .bar { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem; border-bottom: 1px solid #2e2e2e; color: #6a6a6a; font-size: 12px; }
+  .shot .bar i { width: 10px; height: 10px; border-radius: 50%; background: #2e2e2e; }
+  .shot .bar span { margin-left: auto; }
+  .shot pre { padding: 1.25rem 1.25rem 1.5rem; font: inherit; white-space: pre; }
+  .shot .p { color: #6a6a6a; }
+  .shot .c { color: #fafafa; }
+  .shot .on { color: #a2bcff; }
+  .shot .d { color: #6a6a6a; }
+  .shot .hot { color: #f17471; }
+  .shot .warm { color: #f2cf76; }
+  .caption { margin-top: .875rem; font: 13px var(--mono); color: var(--faint); }
+
+  /* Sections: air, one hairline, air. Title in the first column, body across the rest. */
+  section.block {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); column-gap: var(--gutter);
+    margin-top: var(--space); padding-top: var(--space); border-top: 1px solid var(--border);
+  }
+  h2 { font: 400 17px/1.3 var(--mono); color: var(--ink); padding-right: 1rem; }
+  .body { display: flex; flex-direction: column; gap: 2.5rem; max-width: 46rem; }
+  .body > .lead { margin: 0; font-size: 18px; color: var(--text); }
+  .lead a, p a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .15em; transition: color 150ms ease; }
+
+  .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem var(--gutter); list-style: none; line-height: 1.45; }
+  .features strong { display: block; margin-bottom: .375rem; color: var(--ink); font-weight: 500; }
+  .features span { color: var(--muted); }
+  kbd { font-size: 13px; color: var(--ink); }
+
+  .steps { list-style: none; display: grid; gap: 2rem; }
+  .steps li { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); column-gap: 1rem; }
+  .steps .n { font: 14px var(--mono); color: var(--faint); line-height: 1.6; }
+  .steps h3 { font: 400 15px/1.6 var(--mono); color: var(--ink); }
+  .steps p { margin-top: .25rem; color: var(--muted); }
+  .steps code { color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
+
+  .facts { list-style: none; display: grid; gap: .875rem; }
+  .facts li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); color: var(--text); }
+  .facts li::before { content: ""; width: 6px; height: 6px; margin-top: .6rem; background: var(--border-strong); }
+  .facts code { color: var(--ink); font-size: 13px; }
+
+  .row { display: flex; flex-wrap: wrap; gap: .75rem; }
+
+  /* Tools: flat fills, no outlines. */
+  .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; list-style: none; }
+  .tools li { background: var(--weak); padding: 1rem; }
+  .tools b { display: block; font: 400 14px var(--mono); color: var(--ink); }
+  .tools span { font-size: 14px; color: var(--muted); }
+
+  footer {
+    margin-top: var(--space); padding: 2.5rem 0 var(--edge); border-top: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem;
+    font: 13px var(--mono); color: var(--muted);
+  }
+  footer ul { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; list-style: none; }
+  footer a, footer button { color: var(--muted); transition: color 150ms ease; }
+  .meters { display: grid; gap: 6px; width: 7.5rem; margin-bottom: 1.25rem; }
+  .meters i { display: block; height: 6px; background: var(--weaker); position: relative; }
+  .meters i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--border-strong); }
+  .meters i.on::after { background: var(--blue); }
+
+  @media (hover: hover) and (pointer: fine) {
+    nav a:hover, nav a:hover span, footer a:hover, footer button:hover, .copy:hover, .tabs button:hover { color: var(--ink); }
+    .button:hover { background: var(--blue); color: #fff; }
+    .button.neutral:hover { background: var(--border); color: var(--ink); }
+    .lead a:hover, p a:hover { color: var(--blue); }
+  }
+
+  @media (max-width: 60rem) {
+    :root { --space: 3rem; }
+    section.block { grid-template-columns: minmax(0, 1fr); row-gap: 1.5rem; }
+    .tools { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 40rem) {
+    :root { --edge: 1.125rem; }
+    nav ul { gap: 1rem; }
+    nav li.wide, nav a span { display: none; }
+    .features { grid-template-columns: minmax(0, 1fr); }
+    .install { flex-direction: column; }
+    .tabs { border-right: 1px solid var(--border); border-bottom: 0; }
+    .tabs button { flex: 1; }
+    .lead, .body > .lead { font-size: 17px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <a class="brand" href="./" aria-label="Consolidatex home"><img src="icon.svg" alt="">consolidatex</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="#get-started"><span>[1]</span> Install</a></li>
+        <li class="wide"><a href="https://github.com/hazlijohar95/consolidatex#readme"><span>[2]</span> Docs</a></li>
+        <li><a href="https://github.com/hazlijohar95/consolidatex"><span>[3]</span> GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Every AI coding subscription in one menu bar</h1>
+      <p class="lead">Run several <strong>Claude Code</strong>, <strong>Codex</strong> and <strong>opencode</strong> accounts on one Mac. See what each one has left, and switch before you hit a limit.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/hazlijohar95/consolidatex/releases/latest/download/Consolidatex.dmg">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" stroke="currentColor" stroke-width="1.5"/></svg>
+          Download for Mac
+        </a>
+        <span class="note">macOS 13 or later · Apple silicon and Intel · free</span>
+      </div>
+      <div class="install" data-install>
+        <div class="tabs" role="tablist" aria-label="Install with">
+          <button role="tab" aria-selected="true" tabindex="0" data-command="brew install hazlijohar95/tap/consolidatex && acc setup">Homebrew</button>
+          <button role="tab" aria-selected="false" tabindex="-1" data-command="git clone https://github.com/hazlijohar95/consolidatex && cd consolidatex && script/install && acc setup">Source</button>
+        </div>
+        <div class="command" role="tabpanel">
+          <code>brew install hazlijohar95/tap/consolidatex && acc setup</code>
+          <button class="copy" type="button" aria-label="Copy command">Copy</button>
+        </div>
+      </div>
+      <span class="sr" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>
+
+      <figure class="shot" aria-label="acc ls in a terminal, listing five accounts with their usage">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></div>
+<pre><span class="p">$</span> <span class="c">acc ls</span>
+  <span class="d">1</span>  claude    team      Haz (team)      me@company.com   5h 2% · 7d 35%
+<span class="on">●</span> <span class="d">2</span>  claude    personal  Haz (Personal)  me@gmail.com     5h 14% · 7d 55%
+  <span class="d">3</span>  claude    cto       CTO             cto@company.com  <span class="hot">5h 100%</span> · <span class="warm">7d 88%</span> · resets in 1h
+<span class="on">●</span> <span class="d">4</span>  codex     plus      ChatGPT Plus    me@gmail.com     5h 40% · 7d 12%
+<span class="on">●</span> <span class="d">5</span>  opencode  default   opencode                         no usage data
+</pre>
+      </figure>
+      <p class="caption">● marks the account each tool's next session starts on. The menu bar panel shows the same, live.</p>
+    </section>
+
+    <section class="block" id="what">
+      <h2>What it does</h2>
+      <div class="body">
+        <p class="lead">Each tool already lets you log in to more than one account. Consolidatex keeps track of them, so <a href="https://github.com/hazlijohar95/consolidatex#watch-your-usage">you always know which one has room</a>.</p>
+        <ul class="features">
+          <li><strong>Usage at a glance</strong><span>Every account's 5-hour and weekly limits, with a countdown to the next reset.</span></li>
+          <li><strong>Switch in one keystroke</strong><span>Press <kbd>⌥⌘A</kbd> anywhere. The next session you start runs on that account.</span></li>
+          <li><strong>Moves at the limit</strong><span>When an account caps, new sessions go to the one with the most left, and come back after it resets.</span></li>
+          <li><strong>Picks up the conversation</strong><span>Resume a conversation the limit cut off on another account, in your own terminal.</span></li>
+          <li><strong>Warns you first</strong><span>A notification when an account will fill before it resets at your current pace.</span></li>
+          <li><strong>One session elsewhere</strong><span><code>claude @work</code> runs a single session on another account without switching.</span></li>
+          <li><strong>Your week in review</strong><span>How much of each weekly limit you used, how long you sat capped, and which apps used it.</span></li>
+          <li><strong>In the terminal too</strong><span>The <code>acc</code> command does it all from the shell, on macOS and Linux.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="block" id="tools">
+      <h2>Works with</h2>
+      <div class="body">
+        <ul class="tools">
+          <li><b>Claude Code</b><span>Usage from each session's status line, or live from Anthropic when you turn it on.</span></li>
+          <li><b>Codex</b><span>Usage from Codex's own session files and its app server.</span></li>
+          <li><b>opencode</b><span>Account switching. opencode doesn't report usage yet.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="block" id="get-started">
+      <h2>Get started</h2>
+      <div class="body">
+        <ol class="steps">
+          <li><span class="n">01</span><div><h3>Download</h3><p>Open the disk image and drag Consolidatex to Applications. It's signed and notarized by Apple, so macOS opens it like any app from the web.</p></div></li>
+          <li><span class="n">02</span><div><h3>Run setup once</h3><p>In a terminal, run <code>~/Applications/Consolidatex.app/Contents/MacOS/acc setup</code>, or <code>/Applications/…</code> if you put it there. It imports the accounts you already have and asks before each step.</p></div></li>
+          <li><span class="n">03</span><div><h3>Pick an account</h3><p>Click one in the menu bar, press <kbd>⌥⌘A</kbd>, or run <code>acc &lt;name&gt;</code>. New sessions in any terminal start on it.</p></div></li>
+        </ol>
+        <div class="row">
+          <a class="button" href="https://github.com/hazlijohar95/consolidatex/releases/latest/download/Consolidatex.dmg">Download for Mac</a>
+          <a class="button neutral" href="https://github.com/hazlijohar95/consolidatex#install">Other ways to install</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="privacy">
+      <h2>Stays on your Mac</h2>
+      <div class="body">
+        <p class="lead">Each tool logs itself in and keeps its own credentials. Consolidatex never copies them.</p>
+        <ul class="facts">
+          <li><span>The <code>acc</code> command and the status line make no network calls.</span></li>
+          <li><span>Codex reports its own usage with its own login, so no credential passes through the app.</span></li>
+          <li><span>Live Claude usage is off until you turn it on. Then the app sends each account's token only to Anthropic's usage endpoint.</span></li>
+          <li><span>Everything it keeps is plain files in <code>~/.config/acc</code>.</span></li>
+        </ul>
+        <p><a href="https://github.com/hazlijohar95/consolidatex#what-acc-reads-and-sends">What acc reads and sends</a></p>
+      </div>
+    </section>
+
+    <section class="block" id="open-source">
+      <h2>Open source</h2>
+      <div class="body">
+        <p class="lead">MIT licensed and built in the open. Read <a href="https://github.com/hazlijohar95/consolidatex/blob/main/docs/how-it-works.md">how it works</a>, or report a problem on GitHub.</p>
+        <div class="row">
+          <a class="button" href="https://github.com/hazlijohar95/consolidatex">View on GitHub</a>
+          <a class="button neutral" href="https://github.com/hazlijohar95/consolidatex/releases">Release notes</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div>
+      <div class="meters" aria-hidden="true"><i style="--w:44%"></i><i class="on" style="--w:78%"></i><i style="--w:22%"></i></div>
+      <ul>
+        <li><a href="https://github.com/hazlijohar95/consolidatex">[GitHub]</a></li>
+        <li><a href="https://github.com/hazlijohar95/consolidatex/releases">[Releases]</a></li>
+        <li><a href="https://github.com/hazlijohar95/consolidatex/blob/main/SECURITY.md">[Security]</a></li>
+        <li><button type="button" data-theme-cycle>[Theme: system]</button></li>
+      </ul>
+    </div>
+    <span>© 2026 Hazli Johar · MIT</span>
+  </footer>
+</div>
+
+<script>
+  const install = document.querySelector("[data-install]");
+  const tabs = [...install.querySelectorAll("[role=tab]")];
+  const code = install.querySelector("code");
+  const copy = install.querySelector(".copy");
+  const live = document.querySelector(".sr");
+
+  const select = (tab) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute("aria-selected", on);
+      t.tabIndex = on ? 0 : -1;
+    }
+    code.textContent = tab.dataset.command;
+    code.scrollLeft = 0;
+  };
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  }
+
+  let reset;
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copy.textContent = live.textContent = "Copied";
+    } catch {
+      copy.textContent = "Select it";
+    }
+    clearTimeout(reset);
+    reset = setTimeout(() => { copy.textContent = "Copy"; live.textContent = ""; }, 1500);
+  });
+
+  const root = document.documentElement;
+  const cycle = document.querySelector("[data-theme-cycle]");
+  const label = () => { cycle.textContent = `[Theme: ${root.dataset.theme || "system"}]`; };
+  cycle.addEventListener("click", () => {
+    const next = { light: "dark", dark: "", "": "light" }[root.dataset.theme || ""];
+    if (next) { root.dataset.theme = next; localStorage.setItem("consolidatex-theme", next); }
+    else { delete root.dataset.theme; localStorage.removeItem("consolidatex-theme"); }
+    label();
+  });
+  label();
+</script>
+</body>
+</html>

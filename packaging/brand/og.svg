@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="630" viewBox="0 0 1200 630">
+  <!-- The link preview. build embeds the app icon at ICON. -->
+  <rect width="1200" height="630" fill="#FBFBFB"/>
+  <line x1="0" y1="96.5" x2="1200" y2="96.5" stroke="#E0E0E0"/>
+  <line x1="0" y1="533.5" x2="1200" y2="533.5" stroke="#E0E0E0"/>
+  <text x="80" y="60" font-family="Menlo, monospace" font-size="22" fill="#161616">consolidatex</text>
+  <text x="1120" y="60" text-anchor="end" font-family="Menlo, monospace" font-size="22" fill="#888888">for Mac</text>
+  <image x="56" y="176" width="280" height="280" href="ICON"/>
+  <text font-family="Menlo, monospace" font-size="52" letter-spacing="-1.5" fill="#161616">
+    <tspan x="380" y="290">Every AI coding</tspan>
+    <tspan x="380" y="354">subscription in</tspan>
+    <tspan x="380" y="418">one menu bar</tspan>
+  </text>
+  <text x="80" y="584" font-family="Menlo, monospace" font-size="22" fill="#6B6B6B">Claude Code · Codex · opencode</text>
+  <text x="1120" y="584" text-anchor="end" font-family="Menlo, monospace" font-size="22" fill="#3B5CF6">free and open source</text>
+</svg>

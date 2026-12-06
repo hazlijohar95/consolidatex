@@ -37,4 +37,7 @@ cp $work/icon.svg $site/icon.svg
 rsvg-convert -w 512 -h 512 $work/icon.svg -o $site/icon-512.png
 rsvg-convert -w 180 -h 180 $work/icon.svg -o $site/apple-touch-icon.png
 cp $work/small.svg $site/favicon.svg
+rsvg-convert -w 560 -h 560 $work/icon.svg -o $work/og-icon.png
+sed "s|ICON|$work/og-icon.png|" $here/og.svg > $work/og.svg
+rsvg-convert -w 1200 -h 630 $work/og.svg -o $site/og.png
 print "rendered app/AppIcon.icns, packaging/brand/dmg-background.tiff and site icons"

@@ -1,7 +1,7 @@
 import AccCore
 import Foundation
 
-let version = "2.0.0"
+let version = "2.0.1"
 
 let usage = """
     acc: run several subscriptions of Claude Code, Codex and opencode side by side.
