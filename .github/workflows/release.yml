@@ -73,11 +73,9 @@ jobs:
         run: |
           cd dist
           ditto -c -k --keepParent Consolidatex.app Consolidatex.zip
-          mkdir image
-          ditto Consolidatex.app image/Consolidatex.app
-          ln -s /Applications image/Applications
-          hdiutil create -volname Consolidatex -srcfolder image -fs HFS+ -format UDZO Consolidatex.dmg
-          rm -rf image
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet dmgbuild==2.0.0
+          DMGBUILD="$RUNNER_TEMP/dmgbuild/bin/dmgbuild" ../script/dmg Consolidatex.app Consolidatex.dmg
 
       - name: Sign and notarize the disk image
         if: steps.signing.outputs.identity != '-'

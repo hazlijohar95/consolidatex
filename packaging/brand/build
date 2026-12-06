@@ -1,0 +1,40 @@
+#!/bin/zsh
+# Renders the brand artwork into the files the app, disk image and website ship.
+# Needs rsvg-convert and ImageMagick (brew install librsvg imagemagick). The outputs are
+# committed, so building a release doesn't need either.
+set -eu
+here=${0:A:h}
+root=${here:h:h}
+work=$(mktemp -d "${TMPDIR:-/tmp}/brand.XXXXXX")
+trap 'rm -rf $work' EXIT
+
+python3 $here/icon.py > $work/icon.svg
+python3 $here/icon.py small > $work/small.svg
+
+set=$work/AppIcon.iconset
+mkdir $set
+render() { rsvg-convert -w $2 -h $2 $work/$1.svg -o $set/$3 }
+render small 16 icon_16x16.png
+render small 32 icon_16x16@2x.png
+render small 32 icon_32x32.png
+render icon 64 icon_32x32@2x.png
+render icon 128 icon_128x128.png
+render icon 256 icon_128x128@2x.png
+render icon 256 icon_256x256.png
+render icon 512 icon_256x256@2x.png
+render icon 512 icon_512x512.png
+render icon 1024 icon_512x512@2x.png
+iconutil -c icns $set -o $root/app/AppIcon.icns
+
+# The disk image window: 1x and 2x combined into one TIFF so Finder picks the sharp one.
+rsvg-convert -w 640 -h 400 $here/dmg-background.svg -o $work/bg.png
+rsvg-convert -w 1280 -h 800 $here/dmg-background.svg -o $work/bg@2x.png
+tiffutil -cathidpicheck $work/bg.png $work/bg@2x.png -out $here/dmg-background.tiff 2>/dev/null
+
+site=$root/site
+mkdir -p $site
+cp $work/icon.svg $site/icon.svg
+rsvg-convert -w 512 -h 512 $work/icon.svg -o $site/icon-512.png
+rsvg-convert -w 180 -h 180 $work/icon.svg -o $site/apple-touch-icon.png
+cp $work/small.svg $site/favicon.svg
+print "rendered app/AppIcon.icns, packaging/brand/dmg-background.tiff and site icons"

@@ -1,0 +1,10 @@
+#!/bin/zsh
+# Packs an app bundle into the disk image people download: Finder opens it on a window with the
+# app, an Applications shortcut and the background from packaging/brand. Used by CI.
+#   script/dmg <Consolidatex.app> <output .dmg>
+# Needs dmgbuild (pip install dmgbuild); set DMGBUILD to use one that isn't on PATH.
+set -eu
+app=${1:A} out=${2:A}
+brand=${0:A:h:h}/packaging/brand
+rm -f "$out"
+${DMGBUILD:-dmgbuild} -s "$brand/dmg.py" -D app="$app" -D brand="$brand" Consolidatex "$out"

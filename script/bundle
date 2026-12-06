@@ -7,10 +7,11 @@ products=$1 out=$2 version=$3 identity=${4:--}
 root=${0:A:h:h}
 
 rm -rf "$out"
-mkdir -p "$out/Contents/MacOS"
+mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 install -m 755 "$products/Consolidatex" "$out/Contents/MacOS/Consolidatex"
 # The CLI ships inside the app so one build (and the Homebrew formula) provides both.
 install -m 755 "$products/acc" "$out/Contents/MacOS/acc"
+install -m 644 "$root/app/AppIcon.icns" "$out/Contents/Resources/AppIcon.icns"
 sed "s/__VERSION__/$version/g" "$root/app/Info.plist" > "$out/Contents/Info.plist"
 
 if [[ $identity == - ]]; then
