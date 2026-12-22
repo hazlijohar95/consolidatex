@@ -233,7 +233,7 @@ final class Model: ObservableObject {
             case let .atLimit(account, target):
                 // Finding the conversation reads the account's transcripts, so it stays off the main thread.
                 Task.detached {
-                    let conversation = target == nil ? nil : Sessions.latest(account)
+                    let conversation = target == nil ? nil : Sessions.latest(account, in: registry)
                     await MainActor.run { Notices.atLimit(account, continueOn: target, conversation: conversation) }
                 }
             }
@@ -248,7 +248,7 @@ final class Model: ObservableObject {
             return
         }
         Task.detached {
-            let conversation = Sessions.latest(account)
+            let conversation = Sessions.latest(account, in: registry)
             await MainActor.run {
                 guard let conversation else {
                     self.lastError = "No \(account.tool.spec.name) conversation found on \(account.label)"
@@ -281,10 +281,11 @@ final class Model: ObservableObject {
     /// Resumes every conversation still going on `account` on `target`, in windows that open behind the
     /// person's work. One per running session: transcripts written in the last 10 minutes, newest first.
     private func continueRunning(_ account: Account, on target: Account, at now: Date) {
+        guard let registry else { return }
         let sessions = max(1, (monitor.running[account.id] ?? []).reduce(0) { $0 + $1.count })
         let app = terminal
         Task {
-            let conversations = await LiveUsage.offPool { Sessions.recent(account, since: now - 10 * 60, limit: sessions) }
+            let conversations = await LiveUsage.offPool { Sessions.recent(account, in: registry, since: now - 10 * 60, limit: sessions) }
             var opened = 0, failure: String?
             for conversation in conversations {
                 let command = Self.continueCommand(conversation, on: target.id, prompt: Self.resumePrompt)

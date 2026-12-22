@@ -87,12 +87,48 @@ private func processName(_ pid: pid_t) -> [UInt8] {
 
         let log = TranscriptLog(folder: b.folder(home: home))
         #expect(await log.activity(at: now).requests == 0)
-        #expect(Sessions.latest(b, home: home) == Sessions.Conversation(id: "s1", folder: project))
+        #expect(Sessions.latest(b, in: registry, home: home) == Sessions.Conversation(id: "s1", folder: project))
         try append(reply("b1", 7, ago: 10), to: b.folder(home: home) + "/projects/\(slug)/s1.jsonl")
         let after = await log.activity(at: now)
         #expect((after.outputTokens, after.requests) == (7, 1))
         #expect(await log.tokens(since: now - 3600, until: now) == [.terminal: 7])
         #expect(await TranscriptLog(folder: a.folder(home: home)).activity(at: now).outputTokens == 45)
+    }
+
+    /// Orca keeps every login's transcripts in ~/.claude/projects. Each reply counts for the login its
+    /// transcript names, and a subagent's for its session's.
+    @Test func workInASharedFolderGoesToTheLoginTheTranscriptNames() async throws {
+        let home = tempHome(), a = claude("a", home), b = claude("b", home)
+        let registry = Registry(current: [.claude: "a"], accounts: [a, b])
+        func owner(_ user: String) -> String { #"{"type":"session-owner","accountUuid":"\#(user)","organizationUuid":"o","via":"login"}"# + "\n" }
+        for (account, user) in [(a, "ua"), (b, "ub")] {
+            write(#"{"oauthAccount":{"accountUuid":"\#(user)","organizationUuid":"o"}}"#, to: account.folder(home: home) + "/.claude.json")
+        }
+        let folder = a.folder(home: home) + "/projects/" + ClaudeSupport.projectSlug(for: project)
+        write(reply("old", 1, ago: 400), to: folder + "/unnamed.jsonl")
+        write(owner("ua") + reply("a1", 10, ago: 300), to: folder + "/mine.jsonl")
+        // A session that changed login midway: each reply counts for the one before it.
+        write(owner("ua") + reply("a2", 100, ago: 200) + owner("ub") + reply("b1", 1000, ago: 100), to: folder + "/theirs.jsonl")
+        write(reply("b2", 10_000, ago: 90), to: folder + "/theirs/subagents/agent-1.jsonl")
+        write(owner("nobody") + reply("x", 100_000, ago: 50), to: folder + "/outside.jsonl")
+        for (name, age) in [("unnamed", 400.0), ("mine", 300), ("theirs", 100), ("outside", 50)] {
+            try FileManager.default.setAttributes([.modificationDate: now - age], ofItemAtPath: folder + "/\(name).jsonl")
+        }
+
+        let logins = ClaudeSupport.logins(in: registry, home: home)
+        let log = TranscriptLog(folder: a.folder(home: home))
+        let activity = await log.activity(at: now) { registry.owner(of: $0, in: a, logins)?.id }
+        #expect(activity.mapValues(\.outputTokens) == ["a": 111, "b": 11_000])
+        #expect(activity.mapValues(\.requests) == ["a": 3, "b": 2])
+        #expect(await log.tokens(since: now - 150, until: now) { registry.owner(of: $0, in: a, logins)?.id == "b" } == [.terminal: 11_000])
+
+        #expect(Sessions.latest(a, in: registry, home: home)?.id == "mine")
+        #expect(Sessions.recent(b, in: registry, since: now - 600, limit: 5, home: home).map(\.id) == ["theirs"])
+        let sessions = Sessions.forProject(project, in: registry, home: home)
+        #expect(sessions.filter { $0.id == "theirs" }.map { Sessions.owner(of: $0, in: registry, logins).id } == ["b"])
+        // Copied to b, it's b's to continue, whoever it names.
+        try Sessions.copy(#require(sessions.first { $0.id == "outside" }), to: b, home: home)
+        #expect(Sessions.latest(b, in: registry, home: home)?.id == "outside")
     }
 
     /// A → B, B works, then B → C: what B added came to C with the copy, so C counts none of it.
@@ -128,7 +164,7 @@ private func processName(_ pid: pid_t) -> [UInt8] {
 
         let usages = Usages(store: store)
         #expect(usages.usage(for: b)?.load(at: now) == 10)
-        #expect(Sessions.latest(b, home: home) == Sessions.Conversation(id: uuid, folder: project))
+        #expect(Sessions.latest(b, in: registry, home: home) == Sessions.Conversation(id: uuid, folder: project))
         try append(tokenCount(12, ago: 0), to: b.folder(home: home) + rollout)
         #expect(usages.usage(for: b)?.load(at: now) == 12)
         #expect(usages.usage(for: a)?.load(at: now) == 100)

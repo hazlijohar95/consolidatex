@@ -648,7 +648,7 @@ func write(_ text: String, to path: String) {
         // The session started in /work/app, then cd'd into src: it is still filed, and found, under /work/app.
         write(#"{"type":"user","cwd":"/work/app"}"# + "\n" + #"{"type":"user","cwd":"/work/app/src"}"# + "\n", to: projects + "/-work-app/bbb.jsonl")
         let account = Account(id: "c", tool: .claude, label: "C", configDir: "~/.claude-c")
-        #expect(Sessions.latest(account, home: home) == Sessions.Conversation(id: "bbb", folder: "/work/app"))
+        #expect(Sessions.latest(account, in: Registry(current: [:], accounts: [account]), home: home) == Sessions.Conversation(id: "bbb", folder: "/work/app"))
     }
 
     @Test func recentTakesTheConversationsStillGoingNewestFirst() throws {
@@ -659,8 +659,8 @@ func write(_ text: String, to path: String) {
         }
         let account = Account(id: "c", tool: .claude, label: "C", configDir: "~/.claude-c")
         let since = Date() - 600
-        #expect(Sessions.recent(account, since: since, limit: 5, home: home).map(\.id) == ["newest", "busy"])
-        #expect(Sessions.recent(account, since: since, limit: 1, home: home).map(\.id) == ["newest"])
+        #expect(Sessions.recent(account, in: Registry(current: [:], accounts: [account]), since: since, limit: 5, home: home).map(\.id) == ["newest", "busy"])
+        #expect(Sessions.recent(account, in: Registry(current: [:], accounts: [account]), since: since, limit: 1, home: home).map(\.id) == ["newest"])
     }
 
     /// Resuming an older conversation in place of the newest would continue the wrong work.
@@ -670,7 +670,7 @@ func write(_ text: String, to path: String) {
         try FileManager.default.setAttributes([.modificationDate: Date() - 600], ofItemAtPath: projects + "/-work-app/older.jsonl")
         write(#"{"type":"summary"}"# + "\n", to: projects + "/-work-app/newest.jsonl")
         let account = Account(id: "c", tool: .claude, label: "C", configDir: "~/.claude-c")
-        #expect(Sessions.latest(account, home: home) == nil)
+        #expect(Sessions.latest(account, in: Registry(current: [:], accounts: [account]), home: home) == nil)
     }
 
     /// An id reaches the tool as an argument, so one that reads as a flag never gets there.
@@ -680,7 +680,7 @@ func write(_ text: String, to path: String) {
             write(#"{"type":"user","cwd":"/work/app"}"# + "\n", to: projects + "/-work-app/\(id).jsonl")
         }
         let account = Account(id: "c", tool: .claude, label: "C", configDir: "~/.claude-c")
-        #expect(Sessions.recent(account, since: .distantPast, limit: 5, home: home).map(\.id) == ["b17c-42_a"])
+        #expect(Sessions.recent(account, in: Registry(current: [:], accounts: [account]), since: .distantPast, limit: 5, home: home).map(\.id) == ["b17c-42_a"])
         #expect(Sessions.isPlainID("0199a1b2-aaaa-7e5f-8a9b-0c1d2e3f4a5b"))
         #expect(!Sessions.isPlainID("-x") && !Sessions.isPlainID("a b") && !Sessions.isPlainID("a;b") && !Sessions.isPlainID(""))
     }
@@ -690,7 +690,7 @@ func write(_ text: String, to path: String) {
         write(#"{"type":"session_meta","payload":{"id":"\#(id)","cwd":"/work/api"}}"# + "\n",
               to: home + "/.codex-w/sessions/2026/10/30/rollout-2026-10-30T11-00-00-\(id).jsonl")
         let account = Account(id: "w", tool: .codex, label: "W", configDir: "~/.codex-w")
-        #expect(Sessions.latest(account, home: home) == Sessions.Conversation(id: id, folder: "/work/api"))
+        #expect(Sessions.latest(account, in: Registry(current: [:], accounts: [account]), home: home) == Sessions.Conversation(id: id, folder: "/work/api"))
     }
 }
 
@@ -733,7 +733,7 @@ func write(_ text: String, to path: String) {
         write(#"{"type":"session_meta","payload":{"id":"\#(late)","cwd":"/short"}}"# + "\n", to: day + "/rollout-2026-10-30T09-00-00-\(late).jsonl")
         try FileManager.default.setAttributes([.modificationDate: Date() - 7200], ofItemAtPath: day + "/rollout-2026-10-30T09-00-00-\(late).jsonl")
         let account = Account(id: "w", tool: .codex, label: "W", configDir: "~/.codex-w")
-        #expect(Sessions.latest(account, home: home)?.folder == "/long")
+        #expect(Sessions.latest(account, in: Registry(current: [:], accounts: [account]), home: home)?.folder == "/long")
     }
 
     @Test func reportIsACommandNotAnID() {

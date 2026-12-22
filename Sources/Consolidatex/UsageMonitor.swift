@@ -119,22 +119,29 @@ final class UsageMonitor: ObservableObject {
         }
         Task.detached {
             let readings = usages.all(registry)
+            let identities = unread.reduce(into: [String: Identity]()) { $0[$1.id] = Identity.read($1) }
+            let logins = known.merging(identities) { $1 }.compactMapValues(\.login)
             // One account at a time: the first read after launch goes through every transcript of
             // the last 5 hours, and in parallel the peaks would add up. Later reads are only new lines.
-            var activity: [String: TranscriptLog.Activity] = [:]
-            // A sample counts every reply up to now, so an account about to be sampled looks for new transcripts first.
-            for (id, log) in logs { activity[id] = await log.activity(at: now, complete: force || sampleFrom[id] != nil && readings[id] != nil) }
+            // Any folder can hold any account's transcripts, so each account's work is added up across them.
+            var activity = logs.reduce(into: [String: TranscriptLog.Activity]()) { $0[$1.0] = .init() }
             var spent: [String: [Origin: Int]] = [:]
-            // Up to `now`: a reply written while this read runs belongs to the next sample.
-            for (id, log) in logs { if let since = sampleFrom[id] { spent[id] = await log.tokens(since: since, until: now) } }
+            // A sample counts every reply up to now, so before one every folder looks for new transcripts.
+            let complete = force || sampleFrom.keys.contains { readings[$0] != nil }
+            for (id, log) in logs {
+                guard let folder = registry.account(id: id) else { continue }
+                let owner: TranscriptLog.Attribution = { registry.owner(of: $0, in: folder, logins)?.id }
+                for (id, part) in await log.activity(at: now, complete: complete, by: owner) { activity[id, default: .init()].add(part) }
+                // Up to `now`: a reply written while this read runs belongs to the next sample.
+                for (id, since) in sampleFrom {
+                    spent[id, default: [:]].merge(await log.tokens(since: since, until: now) { owner($0) == id }, uniquingKeysWith: +)
+                }
+            }
             // Claude's comes from its transcripts, which TranscriptLog has just walked.
             let active = registry.accounts.reduce(into: [String: Date]()) { $0[$1.id] = activity[$1.id]?.lastWrite ?? Sessions.lastActive($1) }
-            let identities = unread.reduce(into: [String: Identity]()) { $0[$1.id] = Identity.read($1) }
             // Claude desktop's sessions name their login, not a folder, so they find their account
             // among the logins already read.
-            let running = Dictionary(grouping: RunningSessions.scan(registry, logins: {
-                known.merging(identities) { $1 }.compactMapValues(\.login)
-            }), by: \.accountID).mapValues(RunningSessions.byApp)
+            let running = Dictionary(grouping: RunningSessions.scan(registry, logins: { logins }), by: \.accountID).mapValues(RunningSessions.byApp)
             await MainActor.run {
                 if running != self.running { self.running = running }
                 if activity != self.activity { self.activity = activity }

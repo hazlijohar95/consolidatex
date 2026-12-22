@@ -28,15 +28,15 @@ public enum Sessions {
     public static func supports(_ tool: Tool) -> Bool { tool != .opencode }
 
     /// The account's most recent conversation, to move elsewhere when the account runs out.
-    public static func latest(_ account: Account, home: String = userHome()) -> Conversation? {
-        recent(account, since: .distantPast, limit: 1, home: home).first
+    public static func latest(_ account: Account, in registry: Registry, home: String = userHome()) -> Conversation? {
+        recent(account, in: registry, since: .distantPast, limit: 1, home: home).first
     }
 
     /// Up to `limit` of the account's conversations written to since `since`, newest first: the ones
     /// still going when the account ran out.
-    public static func recent(_ account: Account, since: Date, limit: Int, home: String = userHome()) -> [Conversation] {
+    public static func recent(_ account: Account, in registry: Registry, since: Date, limit: Int, home: String = userHome()) -> [Conversation] {
         switch account.tool {
-        case .claude: ClaudeSupport.recentConversations(account, home: home, since: since, limit: limit).filter { isPlainID($0.id) }
+        case .claude: ClaudeSupport.recentConversations(account, in: registry, home: home, since: since, limit: limit).filter { isPlainID($0.id) }
         case .codex: CodexSupport.recentConversations(account, home: home, since: since, limit: limit).filter { isPlainID($0.id) }
         case .opencode: []
         }
@@ -53,6 +53,13 @@ public enum Sessions {
         }
         .filter { isPlainID($0.id) }
         .sorted { $0.modified > $1.modified }
+    }
+
+    /// The account whose quota the conversation ran on, which for Claude Code can differ from the one
+    /// whose folder it's in. Falls back to the folder's when it names a login no account has.
+    public static func owner(of session: Session, in registry: Registry, _ logins: [String: Identity.Login]) -> Account {
+        guard session.account.tool == .claude else { return session.account }
+        return registry.owner(of: ClaudeSupport.login(ofTranscript: URL(fileURLWithPath: session.transcript)), in: session.account, logins) ?? session.account
     }
 
     /// A conversation id is passed to the tool as an argument, and comes from a file anything running as

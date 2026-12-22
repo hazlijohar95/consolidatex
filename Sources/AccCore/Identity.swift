@@ -58,6 +58,13 @@ extension Registry {
         return sameUser[0]
     }
 
+    /// The account a transcript in `folder`'s account belongs to, from the login it names. One that names
+    /// none (older versions of Claude Code) belongs to the folder. Nil for a login no account has.
+    public func owner(of login: Identity.Login?, in folder: Account, _ logins: [String: Identity.Login]) -> Account? {
+        guard let login, let own = logins[folder.id], own != login else { return folder }
+        return account(loggedInAs: login, logins)
+    }
+
     /// The account a Claude Code session belongs to, from its CLAUDE_CONFIG_DIR: the one on that folder,
     /// else the one with that folder's login. Apps such as Orca run Claude Code on folders of their own,
     /// logged in to the same accounts, and what those sessions use comes off the same quota.

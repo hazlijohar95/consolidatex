@@ -125,22 +125,40 @@ public enum ClaudeSupport {
         }
     }
 
-    /// The `limit` transcripts written most recently since `since`, newest first, each with the folder
-    /// it ran in. One that can't be read is left out rather than replaced by an older one.
-    static func recentConversations(_ account: Account, home: String, since: Date, limit: Int) -> [Sessions.Conversation] {
+    /// The account's `limit` transcripts written most recently since `since`, newest first, each with the
+    /// folder it ran in. One that can't be read is left out rather than replaced by an older one. Other
+    /// accounts' folders can hold this one's, from an app that keeps every login's transcripts in one
+    /// place; those are looked at only a day back, since each has to be opened to see whose it is.
+    static func recentConversations(_ account: Account, in registry: Registry, home: String, since: Date, limit: Int) -> [Sessions.Conversation] {
         let fm = FileManager.default
-        let projects = URL(fileURLWithPath: account.folder(home: home) + "/projects")
-        let folders: [URL] = (try? fm.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
-        let files: [URL] = folders.flatMap { folder -> [URL] in
-            (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        }
-        var recent: [(url: URL, modified: Date)] = []
-        for file in files where file.pathExtension == "jsonl" {
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            if modified >= since { recent.append((file, modified)) }
+        let logins = logins(in: registry, home: home), lately = max(since, Date() - 86_400)
+        var recent: [(url: URL, modified: Date, folder: Account)] = []
+        var seen: Set<String> = []
+        for folder in [account] + registry.accounts(for: .claude).filter({ $0.id != account.id }) {
+            let projects = canonical(folder.folder(home: home) + "/projects")
+            guard seen.insert(projects).inserted else { continue }
+            for project in (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: projects), includingPropertiesForKeys: nil)) ?? [] {
+                for file in (try? fm.contentsOfDirectory(at: project, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where file.pathExtension == "jsonl" {
+                    let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                    if modified >= (folder.id == account.id ? since : lately) { recent.append((file, modified, folder)) }
+                }
+            }
         }
         recent.sort { $0.modified > $1.modified }
-        return recent.prefix(limit).compactMap { conversation(in: $0.url) }
+        let own = recent.lazy.filter { registry.owner(of: login(ofTranscript: $0.url), in: $0.folder, logins)?.id == account.id }.prefix(limit)
+        return Array(own).compactMap { conversation(in: $0.url) }
+    }
+
+    /// The login a transcript names last. Nil when it names none, and for one `acc continue` copied,
+    /// which names the account it came from but was moved for the account whose folder it's in.
+    static func login(ofTranscript url: URL) -> Identity.Login? {
+        let file = open(url.path, O_RDONLY)
+        guard file >= 0 else { return nil }
+        let copied = CopiedBytes.count(in: file)
+        close(file)
+        guard copied == 0 else { return nil }
+        let named = { (lines: [String]) in lines.lazy.compactMap { line in Array(line.utf8).withUnsafeBytes(TranscriptLog.login(in:)) }.first }
+        return named(CodexSupport.tailLines(of: url, bytes: 256 * 1024).reversed()) ?? named(CodexSupport.headLines(of: url, bytes: 64 * 1024))
     }
 
     /// The conversation id and the folder it started in.
