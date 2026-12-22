@@ -745,14 +745,37 @@ func write(_ text: String, to path: String) {
     }
 
     @Test func aLoginWithoutItsOrganizationFindsTheOnlyAccountWithThatUser() {
-        let index = RunningSessions.loginIndex([
+        let registry = Registry(current: [:], accounts: ["team", "personal", "solo", "old"].map { Account(id: $0, tool: .claude, label: $0, configDir: "~/.claude-" + $0) })
+        let logins: [String: Identity.Login] = [
             "team": .init(account: "u1", organization: "org-team"), "personal": .init(account: "u1", organization: "org-me"),
-            "solo": .init(account: "u2", organization: "org-x"),
-        ])
-        #expect(index[.init(account: "u1", organization: "org-team")] == "team")
-        #expect(index[.init(account: "u2", organization: nil)] == "solo")
+            "solo": .init(account: "u2", organization: "org-x"), "old": .init(account: "u3", organization: nil),
+        ]
+        func found(_ user: String, _ organization: String?) -> String? {
+            registry.account(loggedInAs: .init(account: user, organization: organization), logins)?.id
+        }
+        #expect(found("u1", "org-team") == "team")
+        #expect(found("u2", nil) == "solo")
+        #expect(found("u3", "org-y") == "old")
         // Two accounts share u1, so without the organization there is no telling which.
-        #expect(index[.init(account: "u1", organization: nil)] == nil)
+        #expect(found("u1", nil) == nil)
+        // The same person in an organization no account is in has a quota of its own.
+        #expect(found("u2", "org-other") == nil)
+    }
+
+    @Test func aFolderOutsideTheRegistryBelongsToTheAccountWithItsLogin() {
+        let home = tempHome()
+        func login(_ folder: String, _ user: String, _ organization: String) {
+            write(#"{"oauthAccount":{"accountUuid":"\#(user)","organizationUuid":"\#(organization)"}}"#, to: folder + "/.claude.json")
+        }
+        login(home + "/.claude-w", "u1", "org-team")
+        login(home + "/orca/a", "u1", "org-team")
+        login(home + "/orca/b", "u1", "org-me")
+        let registry = Registry(current: [.claude: "w"], accounts: [Account(id: "w", tool: .claude, label: "W", configDir: "~/.claude-w")])
+        #expect(registry.claudeAccount(configDir: home + "/.claude-w", home: home)?.id == "w")
+        #expect(registry.claudeAccount(configDir: home + "/orca/a", home: home)?.id == "w")
+        #expect(registry.claudeAccount(configDir: home + "/orca/b", home: home) == nil)
+        #expect(registry.claudeAccount(configDir: home + "/orca/none", home: home) == nil)
+        #expect(registry.claudeAccount(configDir: nil, home: home) == nil)
     }
 
     @Test func spotsTheChromeBridge() {
@@ -806,18 +829,21 @@ func write(_ text: String, to path: String) {
         let bridge = try start(fake, ["30", "--chrome-native-host"], environment: ["CLAUDE_CONFIG_DIR": home + "/.claude-w"])
         // Started the way Claude desktop starts sessions: a login, no folder.
         let desktop = try start(fake, ["30"], environment: ["CLAUDE_CODE_ACCOUNT_UUID": "user-1", "CLAUDE_CODE_ORGANIZATION_UUID": "org-team"])
-        defer { [session, bridge, desktop].forEach { kill($0, SIGTERM) } }
+        // Started the way Orca starts sessions: on a folder of its own, logged in to a listed account.
+        write(#"{"oauthAccount":{"accountUuid":"user-1","organizationUuid":"org-team"}}"#, to: home + "/orca/.claude.json")
+        let outside = try start(fake, ["30"], environment: ["CLAUDE_CONFIG_DIR": home + "/orca"])
+        defer { [session, bridge, desktop, outside].forEach { kill($0, SIGTERM) } }
         let registry = Registry(current: [.claude: "w"], accounts: [
             Account(id: "w", tool: .claude, label: "W", configDir: "~/.claude-w"),
             Account(id: "team", tool: .claude, label: "Team", configDir: "~/.claude-team"),
         ])
         // One person in two organizations: only the organization tells the accounts apart.
         let logins = ["w": Identity.Login(account: "user-1", organization: "org-personal"), "team": Identity.Login(account: "user-1", organization: "org-team")]
-        let ours: Set = [session, bridge, desktop]
+        let ours: Set = [session, bridge, desktop, outside]
         let found = RunningSessions.scan(registry, logins: { logins }, home: home)
             .filter { ours.contains($0.pid) }
-        #expect(found.map(\.pid) == [session, desktop].sorted())
-        #expect(Dictionary(uniqueKeysWithValues: found.map { ($0.pid, $0.accountID) }) == [session: "w", desktop: "team"])
+        #expect(found.map(\.pid) == [session, desktop, outside].sorted())
+        #expect(Dictionary(uniqueKeysWithValues: found.map { ($0.pid, $0.accountID) }) == [session: "w", desktop: "team", outside: "team"])
     }
 }
 
