@@ -59,7 +59,7 @@ mkdir -p $H/.claude/skills $H/.claude-cto $H/.codex $H/.codex-side $H/.local/sha
 print rules > $H/.claude/CLAUDE.md
 print '{"model": "opus"}' > $H/.claude/settings.json
 print '{"mcpServers":{"docs":{"type":"http","url":"https://d"}},"oauthAccount":{"emailAddress":"default@test"}}' > $H/.claude.json
-print '{"mcpServers":{"mine":{"type":"http","url":"https://m"}},"oauthAccount":{"emailAddress":"cto@test"}}' > $H/.claude-cto/.claude.json
+print '{"mcpServers":{"mine":{"type":"http","url":"https://m"}},"oauthAccount":{"emailAddress":"cto@test","accountUuid":"u-cto","organizationUuid":"o-1"}}' > $H/.claude-cto/.claude.json
 print 'model = "gpt"' > $H/.codex/config.toml
 print '{}' > $H/.codex-side/auth.json
 print '{"providerInstances":{"a":{"driver":"claudeAgent","displayName":"Haz (team)","enabled":true}}}' > $H/.t3/userdata/settings.json
@@ -148,6 +148,9 @@ in_status() { print -r -- "{\"model\":{\"display_name\":\"Opus\"},\"rate_limits\
 check 'status line records and nudges'    "$(in_status 95 | CLAUDE_CONFIG_DIR=$H/.claude-cto acc statusline | plain)" '✳ cto · 5h 95% · Opus  ⇢ acc continue haz-team'
 in_status 20 | acc statusline >/dev/null
 in_status 90 | CLAUDE_CONFIG_DIR=$H/.claude-cto acc statusline >/dev/null
+# An app's own Claude folder, on cto's login: its sessions are cto's, and cto's stored 95% beats their older 90%.
+mkdir -p $H/orca; print '{"oauthAccount":{"accountUuid":"u-cto","organizationUuid":"o-1"}}' > $H/orca/.claude.json
+check 'status line knows a folder by its login' "$(in_status 90 | CLAUDE_CONFIG_DIR=$H/orca acc statusline | plain)" '✳ cto · 5h 95% · Opus  ⇢ acc continue haz-team'
 check 'ls shows the newest usage'          "$(acc ls claude | grep ' cto ' | awk -F'  ' '{print $NF}')" '5h 95% · resets in 1h'
 mkdir -p $H/.codex/sessions/2026/10/30
 print -r -- '{"timestamp":"'$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":40,"window_minutes":300,"resets_at":'$(( $(date +%s) + 3600 ))'},"secondary":null}}}' \

@@ -39,7 +39,8 @@ public enum RunningSessions {
         ("com.anthropic.claudefordesktop", Origin.claudeDesktop.name),
     ]
 
-    /// `logins` gives each account's login, for sessions that name a login rather than a folder.
+    /// `logins` gives each account's login, for sessions that name a login rather than a folder, or
+    /// that run on a folder outside the registry, as apps that keep their own Claude folders do.
     /// It's read only when such a session is running.
     public static func scan(_ registry: Registry, logins: () -> [String: Identity.Login], home: String = userHome()) -> [RunningSession] {
         let processes = toolProcesses(registry.tools.map(\.spec))
@@ -48,7 +49,14 @@ public enum RunningSessions {
             map[account.tool, default: [:]][account.resolvedConfigDir(home: home).map(canonical)] = account.id
         }
         var arguments = ProcessTable.ArgumentReader()
-        var accountByLogin: [Identity.Login: String]?
+        var knownLogins: [String: Identity.Login]?
+        func accountID(loggedInAs login: Identity.Login) -> String? {
+            let known = knownLogins ?? logins()
+            knownLogins = known
+            return registry.account(loggedInAs: login, known)?.id
+        }
+        // Claude folders outside the registry, each read once however many sessions run on it.
+        var accountByOutsideFolder: [String: String?] = [:]
         let ourselves = getpid()
         return processes.compactMap { pid, process in
             let spec = process.tool.spec
@@ -60,31 +68,24 @@ public enum RunningSessions {
                   !facts.flagged
             else { return nil }
             let folder = facts.variables[spec.variable].flatMap { $0.isEmpty ? nil : canonical($0) }
-            let accountID: String?
+            var account = folders[process.tool]?[folder]
             if folder == nil, let names = spec.loginVariables, let user = facts.variables[names.account] {
-                if accountByLogin == nil { accountByLogin = loginIndex(logins()) }
-                accountID = accountByLogin?[Identity.Login(account: user, organization: facts.variables[names.organization])]
-                    ?? accountByLogin?[Identity.Login(account: user, organization: nil)]
-            } else {
-                accountID = folders[process.tool]?[folder] ?? nil
+                account = accountID(loggedInAs: Identity.Login(account: user, organization: facts.variables[names.organization]))
+            } else if account == nil, let folder, process.tool == .claude {
+                if let read = accountByOutsideFolder[folder] {
+                    account = read
+                } else {
+                    account = ClaudeSupport.login(configDir: folder, home: home).flatMap(accountID(loggedInAs:))
+                    accountByOutsideFolder.updateValue(account, forKey: folder)
+                }
             }
-            guard let accountID else { return nil }
+            guard let account else { return nil }
             let parents = ancestors(of: pid)
             // What this process started, such as the app's own `codex app-server`, is nobody's session.
             guard !parents.contains(ourselves) else { return nil }
-            return RunningSession(pid: pid, accountID: accountID, launcher: ProcessTable.launcher(of: pid, parents: parents))
+            return RunningSession(pid: pid, accountID: account, launcher: ProcessTable.launcher(of: pid, parents: parents))
         }
         .sorted { $0.pid < $1.pid }
-    }
-
-    /// Accounts by exact login, plus, for a user id only one account has, by that id alone: a
-    /// session or a state file that lacks the organization still finds its account.
-    static func loginIndex(_ logins: [String: Identity.Login]) -> [Identity.Login: String] {
-        var index = Dictionary(logins.map { ($1, $0) }) { first, _ in first }
-        for (user, accounts) in Dictionary(grouping: logins, by: \.value.account) where accounts.count == 1 {
-            index[Identity.Login(account: user, organization: nil)] = index[Identity.Login(account: user, organization: nil)] ?? accounts[0].key
-        }
-        return index
     }
 
     /// Sessions grouped by app, busiest first, then by name, so the order is the same every time.

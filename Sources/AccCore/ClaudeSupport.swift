@@ -70,6 +70,11 @@ public enum ClaudeSupport {
         registry.accounts(for: .claude).reduce(into: [:]) { $0[$1.id] = identity($1, home: home)?.login }
     }
 
+    /// The login of a Claude folder, whether or not it's in the registry.
+    static func login(configDir: String, home: String) -> Identity.Login? {
+        identity(Account(id: "", tool: .claude, label: "", configDir: configDir), home: home)?.login
+    }
+
     static func authStatus(_ runner: Runner, _ account: Account) throws -> Runner.AuthStatus {
         struct Status: Decodable { let loggedIn: Bool; let email: String? }
         let (code, output) = try runner.capture(["auth", "status"], account: account, includeErrors: false)

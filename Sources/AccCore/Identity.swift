@@ -48,6 +48,27 @@ extension Registry {
 }
 
 extension Registry {
+    /// The first account logged in as `login`. A login or an account that lacks its organization is
+    /// matched by user id alone, when only one account has that user. Two different organizations never
+    /// match: one person's team and personal plans are separate quotas.
+    public func account(loggedInAs login: Identity.Login, _ logins: [String: Identity.Login]) -> Account? {
+        let sameUser = ordered.filter { logins[$0.id]?.account == login.account }
+        if let exact = sameUser.first(where: { logins[$0.id] == login }) { return exact }
+        guard sameUser.count == 1, login.organization == nil || logins[sameUser[0].id]?.organization == nil else { return nil }
+        return sameUser[0]
+    }
+
+    /// The account a Claude Code session belongs to, from its CLAUDE_CONFIG_DIR: the one on that folder,
+    /// else the one with that folder's login. Apps such as Orca run Claude Code on folders of their own,
+    /// logged in to the same accounts, and what those sessions use comes off the same quota.
+    public func claudeAccount(configDir: String?, home: String = userHome()) -> Account? {
+        if let account = account(for: .claude, configDir: configDir, home: home) { return account }
+        guard let configDir, !configDir.isEmpty, let login = ClaudeSupport.login(configDir: configDir, home: home) else { return nil }
+        return account(loggedInAs: login, ClaudeSupport.logins(in: self, home: home))
+    }
+}
+
+extension Registry {
     /// `usage` with every account on a shared login holding that login's newest reading. They share one
     /// quota, and the one not in use stops updating, so its own reading says nothing about now.
     public func sharingReadings(_ usage: [String: Usage], logins: [String: Identity.Login], at now: Date = Date()) -> [String: Usage] {

@@ -62,7 +62,7 @@ func statusLine() {
         return
     }
     let now = Date()
-    let account = registry.account(for: .claude, configDir: environment["CLAUDE_CONFIG_DIR"])
+    let account = registry.claudeAccount(configDir: environment["CLAUDE_CONFIG_DIR"])
     // Claude Code runs this on every update, so each account's file is read once.
     var claude = usages.all(registry, tool: .claude)
     // Nothing newer than what's stored is left alone: rewriting it would make old numbers look recent.
