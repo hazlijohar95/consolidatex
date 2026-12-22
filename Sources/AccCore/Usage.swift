@@ -117,6 +117,13 @@ public struct Usage: Codable, Equatable, Sendable {
 
     public func isCapped(at now: Date) -> Bool { load(at: now) >= 100 }
 
+    /// A shared limit of a day or more has reset since anything was read, so this says nothing about
+    /// now: the account may have been used since, where acc couldn't see it. Shorter windows don't
+    /// count, since they reset several times a day and an idle account's really are back at 0%.
+    public func isOutdated(at now: Date) -> Bool {
+        sharedWindows.contains { w in w.minutes >= 1440 && w.resetsAt.map { $0 <= now && lastRead < $0 } ?? false }
+    }
+
     public func limitingWindow(at now: Date) -> Window? {
         sharedWindows.filter { $0.used(at: now) > 0 }.max { $0.usedPercentage < $1.usedPercentage }
     }
@@ -260,10 +267,10 @@ public struct Usages: Sendable {
 }
 
 extension Registry {
-    /// Accounts of `tool` ordered by headroom, most first. Accounts with no known usage rank
-    /// as half used: better than a busy account, worse than a known-quiet one.
+    /// Accounts of `tool` ordered by headroom, most first. Accounts with no known usage, or only an
+    /// outdated reading, rank as half used: better than a busy account, worse than a known-quiet one.
     public func byHeadroom(_ tool: Tool, _ usage: [String: Usage], at now: Date = Date(), excluding: Set<String> = []) -> [Account] {
-        let load = { (a: Account) in usage[a.id]?.load(at: now) ?? 50 }
+        let load = { (a: Account) in usage[a.id].flatMap { $0.isOutdated(at: now) ? nil : $0.load(at: now) } ?? 50 }
         return ordered.filter { $0.tool == tool && !excluding.contains($0.id) }.enumerated()
             .sorted { l, r in load(l.element) != load(r.element) ? load(l.element) < load(r.element) : l.offset < r.offset }
             .map(\.element)
@@ -280,6 +287,7 @@ public enum UsageFormat {
     /// "5h 82% · 7d 40% · resets in 3h", or a short note when nothing is known.
     public static func summary(_ usage: Usage?, tool: Tool? = nil, at now: Date = Date()) -> String {
         guard let usage else { return empty(tool: tool) }
+        if usage.isOutdated(at: now) { return "unknown since its last reset" }
         var parts = usage.windows.map { "\($0.label) \(Int($0.used(at: now).rounded()))%" }
         if let w = usage.limitingWindow(at: now), w.usedPercentage >= 80, let resetsAt = w.resetsAt {
             parts.append("resets \(relative(resetsAt, from: now))")

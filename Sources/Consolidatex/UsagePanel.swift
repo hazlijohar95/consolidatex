@@ -16,7 +16,7 @@ struct MenuBarLabel: View {
             switch model.state {
             case .failed: Text("✳︎ ⚠︎")
             case .loaded:
-                if let window = account.flatMap({ model.monitor.readings[$0.id].flatMap { $0.sharedWindows.first ?? $0.windows.first } }) {
+                if let window = account.flatMap({ model.monitor.readings[$0.id].flatMap { $0.isOutdated(at: now) ? nil : $0.sharedWindows.first ?? $0.windows.first } }) {
                     Text("✳︎ \(Int(window.used(at: now).rounded()))%")
                 } else {
                     Text("✳︎")
@@ -196,7 +196,9 @@ private struct ToolSection: View {
         let accounts = registry.accounts(for: tool)
         let readings = model.monitor.readings
         let shared = registry.sharedLogins(model.monitor.logins)
-        let ready = accounts.filter { readings[$0.id].map { !$0.isCapped(at: now) } ?? false }.count
+        // An account whose limits reset since its last reading isn't known to have room.
+        let known = readings.filter { !$0.value.isOutdated(at: now) }
+        let ready = accounts.filter { known[$0.id].map { !$0.isCapped(at: now) } ?? false }.count
         let next = registry.roomiest(tool, readings, at: now)
         // With one account there's nothing to pick, so "Next session" and "Most tokens left" would only be noise.
         let choosing = accounts.count > 1
@@ -217,7 +219,7 @@ private struct ToolSection: View {
                 UsageRow(account: account, usage: readings[account.id], identity: model.monitor.identities[account.id],
                          activity: model.monitor.activity[account.id], now: now,
                          isPicked: choosing && registry.isCurrent(account),
-                         isNext: choosing && next?.id == account.id && readings[account.id] != nil,
+                         isNext: choosing && next?.id == account.id && known[account.id] != nil,
                          isActive: model.monitor.isActive(account, at: now),
                          miss: model.monitor.misses[account.id]?.reason,
                          sharesLogin: shared[account.id] ?? [],
@@ -293,6 +295,8 @@ private struct UsageRow: View {
 
     /// The shortest shared window: the one a working session runs into first.
     private var headline: Usage.Window? { usage.flatMap { $0.sharedWindows.first ?? $0.windows.first } }
+    /// Its limits reset since the last reading, so its use now is unknown and shows as "—".
+    private var isOutdated: Bool { usage?.isOutdated(at: now) ?? false }
     private var isCapped: Bool { usage?.isCapped(at: now) ?? false }
 
     var body: some View {
@@ -456,7 +460,7 @@ private struct UsageRow: View {
         case .tokenExpired:
             Text(usage.map { "Usage as of \($0.recordedAt.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())) · updates when this account is next used" }
                  ?? "Updates when this account is next used")
-                .font(Theme.caption).foregroundStyle(Theme.faint).lineLimit(2)
+                .font(Theme.caption).foregroundStyle(Theme.faint).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 .help("The access token expired. Claude Code renews it the next time this account is used.")
         case nil:
             // Every 15-second refresh rereads the files, so a reading this old means nothing new was recorded.
@@ -541,7 +545,7 @@ private struct UsageRow: View {
                     .help("The account with the most left on the limits all its models share")
             }
             Spacer()
-            let used = headline.map { $0.used(at: now) }
+            let used = isOutdated ? nil : headline.map { $0.used(at: now) }
             Text(isCapped ? "Capped" : used.map { "\(Int($0.rounded()))%" } ?? "—")
                 .font(Theme.sans(12, .medium).monospacedDigit())
                 .foregroundStyle(isCapped ? Theme.bad : used.map { Theme.level($0, neutral: Theme.muted) } ?? Theme.faint)
@@ -567,7 +571,7 @@ private struct UsageRow: View {
             }
             ForEach(usage?.windows.dropFirst().map { $0 } ?? [], id: \.label) { window in
                 let used = window.used(at: now)
-                (Text(window.label).foregroundColor(Theme.faint) + Text(" \(Int(used.rounded()))%"))
+                (Text(window.label).foregroundColor(Theme.faint) + Text(isOutdated ? " —" : " \(Int(used.rounded()))%"))
                     .font(Theme.figure)
                     .foregroundStyle(Theme.level(used, neutral: Theme.muted))
                     .help(window.resetsAt.map { "\(window.label) resets \($0.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" } ?? window.label)

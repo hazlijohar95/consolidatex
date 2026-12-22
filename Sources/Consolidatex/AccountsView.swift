@@ -195,7 +195,7 @@ struct UsageBars: View {
         TimelineView(.everyMinute) { context in
             VStack(alignment: .trailing, spacing: 3) {
                 if let usage, !usage.windows.isEmpty {
-                    ForEach(usage.windows, id: \.label) { window in bar(window, context.date) }
+                    ForEach(usage.windows, id: \.label) { window in bar(window, context.date, outdated: usage.isOutdated(at: context.date)) }
                 } else {
                     Text(UsageFormat.empty(tool: tool)).font(.caption).foregroundStyle(.tertiary)
                 }
@@ -205,13 +205,13 @@ struct UsageBars: View {
         }
     }
 
-    private func bar(_ window: Usage.Window, _ now: Date) -> some View {
+    private func bar(_ window: Usage.Window, _ now: Date, outdated: Bool) -> some View {
         let used = window.used(at: now)
         return HStack(spacing: 6) {
             Text(window.label).font(.caption2).foregroundStyle(.secondary).frame(width: 22, alignment: .leading)
             ProgressView(value: min(used, 100), total: 100)
                 .tint(Theme.level(used))
-            Text("\(Int(used.rounded()))%").font(.caption2).monospacedDigit().frame(width: 30, alignment: .trailing)
+            Text(outdated ? "—" : "\(Int(used.rounded()))%").font(.caption2).monospacedDigit().frame(width: 30, alignment: .trailing)
         }
     }
 }

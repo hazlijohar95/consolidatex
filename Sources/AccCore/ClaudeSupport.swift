@@ -207,7 +207,7 @@ public enum StatusLine {
     public static func render(account: Account?, usage: Usage?, input: StatusInput, suggestion: Account?, now: Date = Date(), color: Bool = true) -> String {
         func paint(_ s: String, _ code: String) -> String { color ? "\u{1B}[\(code)m\(s)\u{1B}[0m" : s }
         var parts = [paint("✳ \(account?.label ?? "unknown account")", "1")]
-        for w in usage?.windows ?? [] {
+        for w in usage.map({ $0.isOutdated(at: now) ? [] : $0.windows }) ?? [] {
             let used = w.used(at: now)
             parts.append("\(w.label) " + paint("\(Int(used.rounded()))%", used >= 90 ? "31" : used >= 70 ? "33" : "32"))
         }

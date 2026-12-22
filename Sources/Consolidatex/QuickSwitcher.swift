@@ -46,7 +46,7 @@ struct QuickSwitchView: View {
     private func row(_ account: Account, now: Date) -> some View {
         let usage = model.monitor.readings[account.id]
         // The fullest shared window, which is what "most tokens left" ranks by.
-        let used = usage.map { $0.load(at: now) }
+        let used = usage.flatMap { $0.isOutdated(at: now) ? nil : $0.load(at: now) }
         let capped = usage?.isCapped(at: now) ?? false
         return HStack(spacing: 8) {
             Text(account.tool.spec.name).font(Theme.caption).foregroundStyle(Theme.faint).frame(width: 76, alignment: .leading)
