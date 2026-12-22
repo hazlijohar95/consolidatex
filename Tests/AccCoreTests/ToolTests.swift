@@ -32,6 +32,24 @@ func write(_ text: String, to path: String) {
         #expect(sample.roomiest(.codex, u, at: t0)?.id == "side")
     }
 
+    /// Read in a week that has since reset: 0% would claim the account sat unused.
+    @Test func aWeekThatResetSinceTheReadingIsUnknown() {
+        let week = Usage.Window(minutes: 10_080, usedPercentage: 5, resetsAt: t0 + 86_400)
+        let old = Usage(windows: [.init(minutes: 300, usedPercentage: 0, resetsAt: nil), week], recordedAt: t0)
+        let later = t0 + 2 * 86_400
+        #expect(!old.isOutdated(at: t0))
+        #expect(old.isOutdated(at: later))
+        #expect(UsageFormat.summary(old, at: later) == "unknown since its last reset")
+        // A known 40% beats it, and it beats a known 60%.
+        let fresh = { (used: Double) in Usage(windows: [.init(minutes: 10_080, usedPercentage: used, resetsAt: later + 86_400)], recordedAt: later) }
+        #expect(sample.byHeadroom(.claude, ["team": old, "personal": fresh(40), "cto": fresh(60)], at: later).map(\.id) == ["personal", "team", "cto"])
+        // A 5-hour window that reset, or a per-model week, doesn't make the reading outdated.
+        #expect(!usage(99, 10).isOutdated(at: t0 + 7200))
+        #expect(!Usage(windows: [.init(minutes: 10_080, model: "Fable", usedPercentage: 9, resetsAt: t0 + 60)], recordedAt: t0).isOutdated(at: later))
+        // The status line names the account without made-up numbers.
+        #expect(StatusLine.render(account: sample.account(id: "cto"), usage: old, input: .empty, suggestion: nil, now: later, color: false) == "✳ CTO")
+    }
+
     @Test func summary() {
         #expect(UsageFormat.summary(usage(40, 10), at: t0) == "5h 40% · 7d 10%")
         #expect(UsageFormat.summary(usage(85), at: t0) == "5h 85% · resets in 1h")

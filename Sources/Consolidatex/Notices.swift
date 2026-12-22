@@ -27,7 +27,7 @@ enum Notices {
 
     static func ready(_ account: Account, _ usage: Usage?) {
         post("ready-\(account.id)", title: "\(account.label) is ready",
-             body: "Its \(account.tool.spec.name) limit has reset" + (usage.map { " (\(UsageFormat.summary($0, tool: account.tool)))" } ?? "") + ".")
+             body: "Its \(account.tool.spec.name) limit has reset" + (usage.flatMap { $0.isOutdated(at: .now) ? nil : " (\(UsageFormat.summary($0, tool: account.tool)))" } ?? "") + ".")
     }
 
     static func switched(from old: Account, to new: Account, returning: Bool, until: Date?) {

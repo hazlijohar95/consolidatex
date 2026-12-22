@@ -83,12 +83,16 @@ public struct UsageStatus: Encodable, Sendable {
     /// Fullest shared-window percentage (`Usage.load`). Per-model limits don't affect this.
     public let load: Double
     public let capped: Bool
+    /// A limit of a day or more has reset since the last reading (`Usage.isOutdated`): the percentages
+    /// are 0 because of the reset, and what was used since is unknown.
+    public let outdated: Bool
     public let recordedAt: Date
     public let windows: [WindowStatus]
 
     init(from usage: Usage, at now: Date) {
         load = usage.load(at: now)
         capped = usage.isCapped(at: now)
+        outdated = usage.isOutdated(at: now)
         recordedAt = usage.recordedAt
         windows = usage.windows.map { WindowStatus(from: $0, at: now) }
     }
