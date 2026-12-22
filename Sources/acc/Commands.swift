@@ -117,12 +117,13 @@ func continueSession(_ ref: String?, sessionID: String?, prompt: String?) throws
     }
     let tool = session.account.tool
     let logins = ClaudeSupport.logins(in: registry)
-    guard let target = named ?? registry.roomiest(tool, readings(registry, logins: logins), excluding: registry.sameLogin(as: session.account.id, logins)) else {
+    let owner = Sessions.owner(of: session, in: registry, logins)
+    guard let target = named ?? registry.roomiest(tool, readings(registry, logins: logins), excluding: registry.sameLogin(as: owner.id, logins)) else {
         throw AccError.usage("every other \(tool.spec.name) account is near its limit; name one: acc continue <account>")
     }
     if target.id != session.account.id { try Sessions.copy(session, to: target) }
     let age = UsageFormat.span(Date().timeIntervalSince(session.modified))
-    warn("↪ continuing \(session.id.prefix(8)) (last active \(age) ago on \(session.account.id)) on \(target.id)")
+    warn("↪ continuing \(session.id.prefix(8)) (last active \(age) ago on \(owner.id)) on \(target.id)")
     throw try Runner.locate(tool).exec(account: target, arguments: Sessions.resumeArguments(session) + (prompt.map { [$0] } ?? []))
 }
 

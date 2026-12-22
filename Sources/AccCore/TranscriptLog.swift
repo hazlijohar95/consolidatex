@@ -25,8 +25,9 @@ public enum Origin: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// Recent work on one Claude Code account, from its transcripts (projects/**/*.jsonl, subagents
-/// included), which Claude Code appends to on every message and tool result. A file is read in full
+/// Recent work in one Claude Code folder, from its transcripts (projects/**/*.jsonl, subagents
+/// included), which Claude Code appends to on every message and tool result. An app can keep several
+/// logins' transcripts in one folder, so the work is split by the login each transcript names. A file is read in full
 /// once, a megabyte at a time, then only for what was appended, so a refresh costs the new lines.
 public actor TranscriptLog {
     public struct Activity: Equatable, Sendable {
@@ -36,25 +37,39 @@ public actor TranscriptLog {
         /// Output tokens by where they were spent.
         public var byOrigin: [Origin: Int] = [:]
 
+        public init() {}
+
         public var outputTokens: Int { byOrigin.values.reduce(0, +) }
+
+        /// Work the same account did in another folder.
+        public mutating func add(_ other: Activity) {
+            requests += other.requests
+            lastWrite = [lastWrite, other.lastWrite].compactMap { $0 }.max()
+            byOrigin.merge(other.byOrigin, uniquingKeysWith: +)
+        }
     }
+
+    /// The account work belongs to, from the login its transcript names, if any; nil to leave it out.
+    public typealias Attribution = @Sendable (Identity.Login?) -> String?
 
     private struct Response {
         let at: Date
         let outputTokens: Int
+        /// The login the transcript named last before this reply.
+        let login: Identity.Login?
     }
 
     /// One transcript is one session, so where it ran is kept once per file.
     private struct FileState {
         var offset: UInt64 = 0
         var origin: Origin?
+        var login: Identity.Login?
+        var modified = Date.distantPast
         var responses: [String: Response] = [:]
     }
 
     private let projects: String
     private var files: [String: FileState] = [:]
-    /// The newest change to any transcript the last walk found, or to a known one since.
-    private var lastWrite: Date?
     private var walkedAt = Date.distantPast
 
     public init(folder: String) {
@@ -63,49 +78,65 @@ public actor TranscriptLog {
 
     /// Finding new transcripts opens every folder under projects/, so it happens once a minute, or
     /// when `complete` asks; in between only the transcripts already known are checked.
-    public func activity(at now: Date, over window: TimeInterval = 5 * 3600, complete: Bool = false) -> Activity {
+    public func activity(at now: Date, over window: TimeInterval = 5 * 3600, complete: Bool = false, by account: Attribution) -> [String: Activity] {
         let cutoff = now - window
         var recent: [String: FileState] = [:]
         func found(_ modified: Date, _ path: () -> String) {
-            lastWrite = max(lastWrite ?? modified, modified)
             guard modified > cutoff else { return }
             let file = path()
-            recent[file] = Self.readAppended(file, after: files[file] ?? FileState(), cutoff: cutoff)
+            var state = Self.readAppended(file, after: files[file] ?? FileState(), cutoff: cutoff)
+            state.modified = modified
+            recent[file] = state
         }
         if complete || now.timeIntervalSince(walkedAt) >= 60 {
             walkedAt = now
-            lastWrite = nil
             Self.transcripts(in: projects, found)
         } else {
             for file in files.keys { if let modified = modificationDate(file) { found(modified) { file } } }
         }
         files = recent
-        var activity = Activity(lastWrite: lastWrite)
-        activity.requests = spending(after: cutoff, until: .distantFuture) { activity.byOrigin[$0, default: 0] += $1 }
+        var activity: [String: Activity] = [:]
+        for (file, state) in files {
+            guard let id = account(state.login ?? sessionLogin(of: file)) else { continue }
+            activity[id, default: Activity()].lastWrite = max(activity[id]?.lastWrite ?? state.modified, state.modified)
+        }
+        spending(after: cutoff, until: .distantFuture) { login, origin, tokens in
+            guard let id = account(login) else { return }
+            activity[id, default: Activity()].requests += 1
+            activity[id, default: Activity()].byOrigin[origin, default: 0] += tokens
+        }
         return activity
     }
 
-    /// Output tokens spent in `(since, until]`, by origin, from what `activity` last read. History
+    /// All the folder's work, whoever was logged in.
+    func activity(at now: Date, complete: Bool = false) -> Activity {
+        activity(at: now, complete: complete) { _ in "" }[""] ?? Activity()
+    }
+
+    /// Subagents' transcripts name no login. They're under a folder named for their session, beside its transcript.
+    private func sessionLogin(of file: String) -> Identity.Login? {
+        file.range(of: "/subagents/").flatMap { files[file[..<$0.lowerBound] + ".jsonl"]?.login }
+    }
+
+    /// Output tokens spent in `(since, until]` under the logins `included` accepts, by origin, from what `activity` last read. History
     /// stores these between samples, so a week's shares add up exactly.
-    public func tokens(since: Date, until: Date) -> [Origin: Int] {
+    public func tokens(since: Date, until: Date, where included: @Sendable (Identity.Login?) -> Bool = { _ in true }) -> [Origin: Int] {
         var tokens: [Origin: Int] = [:]
-        spending(after: since, until: until) { tokens[$0, default: 0] += $1 }
+        spending(after: since, until: until) { if included($0) { tokens[$1, default: 0] += $2 } }
         return tokens
     }
 
     /// Each reply in the span once, even when a resumed or forked session copied it into another
     /// transcript. Files go in path order, so a copied reply counts toward the same origin every time.
-    /// Returns how many replies there were.
-    @discardableResult
-    private func spending(after since: Date, until: Date, _ add: (Origin, Int) -> Void) -> Int {
+    private func spending(after since: Date, until: Date, _ add: (Identity.Login?, Origin, Int) -> Void) {
         var seen = Set<String>()
         for file in files.keys.sorted() {
             guard let state = files[file] else { continue }
+            let session = sessionLogin(of: file)
             for (key, response) in state.responses where response.at > since && response.at <= until && seen.insert(key).inserted {
-                add(state.origin ?? .otherApp, response.outputTokens)
+                add(response.login ?? session, state.origin ?? .otherApp, response.outputTokens)
             }
         }
-        return seen.count
     }
 
     /// Calls `visit` with the modification time of every .jsonl file under `directory`, and a way to
@@ -192,6 +223,7 @@ public actor TranscriptLog {
 
     /// Streaming writes a line per content block and the last carries the final count, so later lines win.
     private static func read(_ line: UnsafeRawBufferPointer, into state: inout FileState, cutoff: Date) {
+        if let login = login(in: line) { state.login = login }
         guard contains(line, usageKey), contains(line, assistantValue) else { return }
         let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: line.baseAddress!), count: line.count, deallocator: .none)
         guard let entry = try? decoder.decode(Entry.self, from: data), entry.type == "assistant",
@@ -200,8 +232,18 @@ public actor TranscriptLog {
         if state.origin == nil, let place = try? decoder.decode(Place.self, from: data) {
             state.origin = .of(entrypoint: place.entrypoint, cwd: place.cwd)
         }
-        state.responses["\(entry.message.id ?? "")|\(entry.requestId ?? "")"] = Response(at: at, outputTokens: entry.message.usage.output_tokens ?? 0)
+        state.responses["\(entry.message.id ?? "")|\(entry.requestId ?? "")"] = Response(at: at, outputTokens: entry.message.usage.output_tokens ?? 0, login: state.login)
     }
+
+    /// The login a `session-owner` line names. Claude Code writes one before each turn. Its type comes
+    /// first, so text elsewhere that quotes one isn't taken for it.
+    static func login(in line: UnsafeRawBufferPointer) -> Identity.Login? {
+        struct Owner: Decodable { let accountUuid: String; let organizationUuid: String? }
+        guard line.starts(with: ownerStart), let owner = try? decoder.decode(Owner.self, from: Data(line)) else { return nil }
+        return Identity.Login(account: owner.accountUuid, organization: owner.organizationUuid)
+    }
+
+    private static let ownerStart = Array(#"{"type":"session-owner""#.utf8)
 
     private static func contains(_ line: UnsafeRawBufferPointer, _ text: StaticString) -> Bool {
         guard let base = line.baseAddress else { return false }
